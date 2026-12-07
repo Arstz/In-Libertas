@@ -182,7 +182,7 @@ public:
         } else if (entry.type == EventsWidget::EntryType::Bookmark) {
             const BookmarkEvent& bookmark = m_bookmarks.at(entry.index);
             fields = {QStringLiteral("%1 ms").arg(bookmark.timeMilliseconds), QStringLiteral("BOOKMARK"),
-                QStringLiteral("#%1").arg(entry.index + 1)};
+                bookmark.displayLabel(entry.index)};
         } else {
             const SpeedEvent& event = m_speedEvents.at(entry.index);
             fields = {QStringLiteral("%1 ms").arg(event.timeMilliseconds), QStringLiteral("SV"),

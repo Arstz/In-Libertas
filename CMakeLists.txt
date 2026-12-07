@@ -18,11 +18,12 @@ add_library(InLibertasJacketCodec SHARED src/core/jacket_codec.cpp)
 set_target_properties(InLibertasJacketCodec PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 target_compile_definitions(InLibertasJacketCodec PRIVATE INLIBERTAS_JACKET_CODEC_BUILD)
 target_link_libraries(InLibertasJacketCodec PRIVATE WebP::webp)
-add_custom_command(TARGET InLibertasJacketCodec POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/Mods"
+add_custom_target(InLibertasHookRuntime
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/hook-runtime/$<CONFIG>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:InLibertasJacketCodec>" "$<TARGET_FILE:WebP::webp>" "$<TARGET_FILE:WebP::sharpyuv>"
-        "${CMAKE_BINARY_DIR}/Mods"
+        "${CMAKE_BINARY_DIR}/hook-runtime/$<CONFIG>"
+    DEPENDS InLibertasJacketCodec
     VERBATIM
 )
 

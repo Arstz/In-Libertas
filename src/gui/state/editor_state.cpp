@@ -82,7 +82,7 @@ void normalizeEvent(BookmarkEvent& event) {
 }
 
 [[nodiscard]] bool eventsEqual(const BookmarkEvent& first, const BookmarkEvent& second) {
-    return first.timeMilliseconds == second.timeMilliseconds;
+    return first.timeMilliseconds == second.timeMilliseconds && first.label == second.label;
 }
 
 [[nodiscard]] bool sameEventPosition(const BookmarkEvent& first, const BookmarkEvent& second) {
@@ -406,11 +406,11 @@ void EditorState::setBookmarks(QVector<BookmarkEvent> bookmarks) {
     for (BookmarkEvent& bookmark : bookmarks) {
         normalizeEvent(bookmark);
     }
-    std::sort(bookmarks.begin(), bookmarks.end(), [](const BookmarkEvent& first, const BookmarkEvent& second) {
+    std::stable_sort(bookmarks.begin(), bookmarks.end(), [](const BookmarkEvent& first, const BookmarkEvent& second) {
         return first.timeMilliseconds < second.timeMilliseconds;
     });
     bookmarks.erase(std::unique(bookmarks.begin(), bookmarks.end(), [](const BookmarkEvent& first, const BookmarkEvent& second) {
-        return eventsEqual(first, second);
+        return sameEventPosition(first, second);
     }), bookmarks.end());
     m_bookmarks = std::move(bookmarks);
     emit bookmarksChanged();

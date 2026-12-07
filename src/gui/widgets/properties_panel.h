@@ -29,13 +29,13 @@ private:
         GroupId, Offset, End, FirstLane, LastLane, StartPosition, StartWidth, EndPosition, EndWidth, Encoding,
     };
     enum class EventProperty {
-        Offset, Bpm, Numerator, Denominator, Lane, Enabled, Speed,
+        Offset, Bpm, Numerator, Denominator, Lane, Enabled, Speed, Label,
     };
 
     void clearRows();
     void addReadOnlyRow(const QString& label, const QString& value);
     void showHitObjects();
-    void showEvents();
+    void showEvents(const QVector<int>& bookmarkIndexes);
     void applyHitObjectProperty(HitObjectProperty property, const QVariant& value);
     void applyEventProperty(EventProperty property, const QVariant& value);
 

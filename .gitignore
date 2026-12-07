@@ -1,4 +1,5 @@
 build
+/build-work/
 RE
 src/hook/obj
 tests

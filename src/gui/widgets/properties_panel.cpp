@@ -363,7 +363,7 @@ void PropertiesPanel::setSelection(const EditorState& state) {
     if (!m_hitObjects.isEmpty()) {
         showHitObjects();
     } else if (!m_timingPoints.isEmpty() || !m_laneEvents.isEmpty() || !m_speedEvents.isEmpty() || !m_bookmarks.isEmpty()) {
-        showEvents();
+        showEvents(state.selectedBookmarks());
     } else {
         addReadOnlyRow(QStringLiteral("Selection"), QStringLiteral("No selection"));
     }
@@ -491,7 +491,7 @@ void PropertiesPanel::showHitObjects() {
         }), 0, kMaximumAuxiliaryValue, 1, QString(), apply(HitObjectProperty::Encoding));
 }
 
-void PropertiesPanel::showEvents() {
+void PropertiesPanel::showEvents(const QVector<int>& bookmarkIndexes) {
     QVector<int> times;
     QVector<QString> types;
     const auto apply = [this](const EventProperty property) {
@@ -543,6 +543,29 @@ void PropertiesPanel::showEvents() {
         addNumberField<QDoubleSpinBox>(m_layout, QStringLiteral("Speed"), propertyValues(m_speedEvents,
             [](const SpeedEvent& event) { return event.speed; }),
             kMinimumSpeed, kMaximumSpeed, kSpeedStep, QStringLiteral("x"), apply(EventProperty::Speed));
+    }
+    if (!m_bookmarks.isEmpty()) {
+        const QString label = QStringLiteral("Label");
+        const auto values = propertyValues(m_bookmarks, [](const BookmarkEvent& bookmark) { return bookmark.label; });
+        auto* editor = new QLineEdit(this);
+        const bool mixed = hasMixedValues(values) || (values.front().isEmpty() && values.size() > 1);
+
+        editor->setObjectName(label);
+        if (mixed) {
+            editor->setPlaceholderText(QStringLiteral("Mixed"));
+        } else if (values.front().isEmpty()) {
+            editor->setPlaceholderText(m_bookmarks.front().displayLabel(bookmarkIndexes.front()));
+        } else {
+            editor->setText(values.front());
+        }
+        setMixedStyle(editor, mixed);
+        m_layout->addRow(label, editor);
+        connect(editor, &QLineEdit::editingFinished, this, [this, editor] {
+            if (editor->isModified()) {
+                editor->setModified(false);
+                applyEventProperty(EventProperty::Label, editor->text());
+            }
+        });
     }
 }
 
@@ -610,9 +633,11 @@ void PropertiesPanel::applyEventProperty(const EventProperty property, const QVa
         default: break;
         }
     }
-    if (property == EventProperty::Offset) {
-        for (BookmarkEvent& bookmark : m_bookmarks) {
-            bookmark.timeMilliseconds = value.toInt();
+    for (BookmarkEvent& bookmark : m_bookmarks) {
+        switch (property) {
+        case EventProperty::Offset: bookmark.timeMilliseconds = value.toInt(); break;
+        case EventProperty::Label: bookmark.label = value.toString(); break;
+        default: break;
         }
     }
     emit eventsEditRequested(m_timingPoints, m_laneEvents, m_speedEvents, m_bookmarks);

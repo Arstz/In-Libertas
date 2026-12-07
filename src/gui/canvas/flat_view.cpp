@@ -2519,8 +2519,8 @@ void FlatView::drawWaveformEvents(QPainter& painter, const QRectF& area) const {
     auto bookmark = std::lower_bound(m_bookmarks.cbegin(), m_bookmarks.cend(), visibleStart,
         [](const BookmarkEvent& event, const qint64 time) { return event.timeMilliseconds < time; });
     for (; bookmark != m_bookmarks.cend() && bookmark->timeMilliseconds <= visibleEnd; ++bookmark) {
-        const auto number = bookmark - m_bookmarks.cbegin() + 1;
-        labels[bookmark->timeMilliseconds].append({QStringLiteral("#%1").arg(number), palette::outerNotePurple});
+        const auto index = bookmark - m_bookmarks.cbegin();
+        labels[bookmark->timeMilliseconds].append({bookmark->displayLabel(index), palette::outerNotePurple});
     }
     painter.save();
     painter.setClipRect(area, Qt::IntersectClip);

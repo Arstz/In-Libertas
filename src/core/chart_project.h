@@ -62,6 +62,11 @@ struct SpeedEvent {
 
 struct BookmarkEvent {
     qint64 timeMilliseconds = 0;
+    QString label;
+
+    [[nodiscard]] QString displayLabel(const qsizetype index) const {
+        return label.isEmpty() ? QStringLiteral("#%1").arg(index + 1) : label;
+    }
 };
 
 struct DifficultyChart {

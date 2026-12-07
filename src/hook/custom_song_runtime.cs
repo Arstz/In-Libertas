@@ -51,11 +51,13 @@ internal static class CustomSongRuntime {
         CustomSongTitleLocalizationPatch.Install();
         ChartEventBufferPatch.Install();
         NativeJacketResolverOverride.Install();
+        ChartEndDiagnostics.Install(m_harmony);
         m_hooksInstalled = true;
     }
 
     internal static void Update() {
         if (!m_hooksInstalled) InstallHooks();
+        ChartEndDiagnostics.Tick();
         if (!CustomSongInstaller.IsComplete) CustomSongInstaller.ProbeForReadyData();
         if (m_importer is not null && CustomSongInstaller.ActiveConfig?.IsLibrary == true) {
             m_importer.RecyclePending();
@@ -102,6 +104,7 @@ internal static class CustomSongRuntime {
         m_watcher = null;
         m_harmony?.UnpatchSelf();
         m_hooksInstalled = false;
+        ChartEndDiagnostics.Reset();
         CustomSongAudioOverride.Dispose();
         CustomSongInstaller.RestoreLibrary();
         ChartEventBufferPatch.Dispose();

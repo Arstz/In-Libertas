@@ -23,15 +23,16 @@
     <Il2CppDir Condition="'$(Il2CppDir)' == ''">$(GameDir)\MelonLoader\Il2CppAssemblies</Il2CppDir>
     <StagedAddressablesDir Condition="'$(StagedAddressablesDir)' == ''">$(Il2CppDir)</StagedAddressablesDir>
     <BridgeRuntime Condition="'$(BridgeRuntime)' == ''">$(MlDir)\Il2CppInterop.Runtime.dll</BridgeRuntime>
-    <NativeResolverBridge Condition="'$(NativeResolverBridge)' == ''">$(MSBuildProjectDirectory)\..\..\build\Mods\InFalsusNativeJacketResolverBridge.dll</NativeResolverBridge>
+    <HookRuntimeDirectory Condition="'$(HookRuntimeDirectory)' == ''">$(MSBuildProjectDirectory)\..\..\build-work\cmake\hook-runtime\$(Configuration)</HookRuntimeDirectory>
+    <NativeResolverBridge Condition="'$(NativeResolverBridge)' == ''">$(MSBuildProjectDirectory)\..\..\build-work\native\$(Configuration)\InFalsusNativeJacketResolverBridge.dll</NativeResolverBridge>
     <ModOutputDir Condition="'$(Loader)' == 'BepInEx'">$(GameDir)\BepInEx\plugins\InLibertas</ModOutputDir>
     <ModOutputDir Condition="'$(Loader)' == 'MelonLoader'">$(GameDir)\Mods</ModOutputDir>
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="$(MSBuildProjectDirectory)\..\..\build\Mods\InLibertasJacketCodec.dll" CopyToOutputDirectory="PreserveNewest" Link="InLibertasJacketCodec.dll" />
-    <None Include="$(MSBuildProjectDirectory)\..\..\build\Mods\libwebp*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
-    <None Include="$(MSBuildProjectDirectory)\..\..\build\Mods\libsharpyuv*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+    <None Include="$(HookRuntimeDirectory)\InLibertasJacketCodec.dll" CopyToOutputDirectory="PreserveNewest" Link="InLibertasJacketCodec.dll" />
+    <None Include="$(HookRuntimeDirectory)\libwebp*.dll;$(HookRuntimeDirectory)\libsharpyuv*.dll"
+          CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
     <Reference Include="MelonLoader" Condition="'$(Loader)' == 'MelonLoader'"><HintPath>$(MlDir)\MelonLoader.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony" Condition="'$(Loader)' == 'MelonLoader'"><HintPath>$(MlDir)\0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppInterop.Runtime" Condition="'$(Loader)' == 'MelonLoader'"><HintPath>$(BridgeRuntime)</HintPath><Private>false</Private></Reference>
@@ -45,6 +46,7 @@
     <Reference Include="$(GameAssemblyPrefix)Game.Audio"><HintPath>$(Il2CppDir)\$(GameAssemblyPrefix)Game.Audio.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="$(GameAssemblyPrefix)FMODUnity"><HintPath>$(Il2CppDir)\$(GameAssemblyPrefix)FMODUnity.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(Il2CppDir)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.DirectorModule"><HintPath>$(Il2CppDir)\UnityEngine.DirectorModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(Il2CppDir)\UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UnityWebRequestModule"><HintPath>$(Il2CppDir)\UnityEngine.UnityWebRequestModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UnityWebRequestTextureModule"><HintPath>$(Il2CppDir)\UnityEngine.UnityWebRequestTextureModule.dll</HintPath><Private>false</Private></Reference>

@@ -3,23 +3,30 @@ param(
     [ValidateSet('Debug', 'Release')]
     [string] $Configuration = 'Release',
     [ValidateSet('All', 'MelonLoader', 'BepInEx')]
-    [string] $Loader = 'BepInEx'
+    [string] $Loader = 'All'
 )
 
 $ErrorActionPreference = 'Stop'
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $buildDirectory = Join-Path $projectRoot 'build'
+$workDirectory = Join-Path $projectRoot 'build-work'
+$cmakeBuildDirectory = Join-Path $workDirectory 'cmake'
+$editorBuildRoot = Join-Path $cmakeBuildDirectory 'editor'
+$editorBuildDirectory = Join-Path $editorBuildRoot $Configuration
 $editorOutputDirectory = Join-Path $buildDirectory 'In Libertas'
-$modsOutputDirectory = Join-Path $buildDirectory 'Mods'
-$nativeBridgeBuildDirectory = Join-Path $buildDirectory 'native_jacket_resolver_bridge'
+$hookOutputRoot = Join-Path $buildDirectory 'Hook'
+$managedBuildRoot = Join-Path $workDirectory 'managed'
+$hookRuntimeDirectory = Join-Path $cmakeBuildDirectory "hook-runtime\$Configuration"
+$nativeBridgeBuildDirectory = Join-Path $workDirectory "native\$Configuration"
+$hookLoaders = if ($Loader -eq 'All') { 'BepInEx', 'MelonLoader' } else { $Loader }
 $hookProject = Join-Path $projectRoot 'src\hook\InFalsusCustomSongHook.csproj'
 $nativeBridgeSource = Join-Path $projectRoot 'src\hook\native_jacket_resolver_bridge\native_jacket_resolver_bridge.cpp'
 $nativeBridgeObject = Join-Path $nativeBridgeBuildDirectory 'native_jacket_resolver_bridge.obj'
 $nativeBridgePdb = Join-Path $nativeBridgeBuildDirectory 'native_jacket_resolver_bridge.pdb'
 $nativeBridgeLinkPdb = Join-Path $nativeBridgeBuildDirectory 'InFalsusNativeJacketResolverBridge.pdb'
 $nativeBridgeImportLibrary = Join-Path $nativeBridgeBuildDirectory 'InFalsusNativeJacketResolverBridge.lib'
-$nativeBridgeOutput = Join-Path $modsOutputDirectory 'InFalsusNativeJacketResolverBridge.dll'
+$nativeBridgeOutput = Join-Path $nativeBridgeBuildDirectory 'InFalsusNativeJacketResolverBridge.dll'
 $vcpkgRoot = 'C:\vcpkg\vcpkg'
 $toolchainFile = Join-Path $vcpkgRoot 'scripts\buildsystems\vcpkg.cmake'
 $vswherePath = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
@@ -74,40 +81,40 @@ function Invoke-VisualStudioCommand {
     }
 }
 
-$configureCommand = "`"$cmakePath`" -S `"$projectRoot`" -B `"$buildDirectory`" -G `"Visual Studio 17 2022`" -A x64 -DCMAKE_TOOLCHAIN_FILE=`"$toolchainFile`" -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG=`"$editorOutputDirectory`" -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=`"$editorOutputDirectory`""
-$buildCommand = "`"$cmakePath`" --build `"$buildDirectory`" --config $Configuration --parallel"
+$configureCommand = "`"$cmakePath`" -S `"$projectRoot`" -B `"$cmakeBuildDirectory`" -G `"Visual Studio 17 2022`" -A x64 -DCMAKE_TOOLCHAIN_FILE=`"$toolchainFile`" -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=`"$editorBuildRoot`" -DBUILD_TESTING=OFF"
+$buildCommand = "`"$cmakePath`" --build `"$cmakeBuildDirectory`" --config $Configuration --target InLibertas InLibertasHookRuntime --parallel"
 $nativeBridgeOptimization = if ($Configuration -eq 'Debug') { '/Od /Zi' } else { '/O2' }
 $nativeBridgeCommand = "cl.exe /nologo /std:c++20 /EHsc /LD /MD $nativeBridgeOptimization /Fo`"$nativeBridgeObject`" /Fd`"$nativeBridgePdb`" /Fe`"$nativeBridgeOutput`" `"$nativeBridgeSource`" /link /IMPLIB:`"$nativeBridgeImportLibrary`" /PDB:`"$nativeBridgeLinkPdb`""
 
 Invoke-VisualStudioCommand $configureCommand
 Invoke-VisualStudioCommand $buildCommand
-New-Item -ItemType Directory -Force -Path $nativeBridgeBuildDirectory, $modsOutputDirectory | Out-Null
+New-Item -ItemType Directory -Force -Path $nativeBridgeBuildDirectory | Out-Null
 Invoke-VisualStudioCommand $nativeBridgeCommand
 
-foreach ($hookLoader in @('MelonLoader', 'BepInEx')) {
-    if ($Loader -ne 'All' -and $Loader -ne $hookLoader) { continue }
-    $hookBuildDirectory = Join-Path $buildDirectory "hook\$hookLoader\$Configuration"
-    $hookOutputDirectory = if ($hookLoader -eq 'MelonLoader') {
-        $modsOutputDirectory
-    } else {
-        Join-Path $buildDirectory 'BepInEx\plugins\InLibertas'
-    }
-    & dotnet build $hookProject --configuration $Configuration --output $hookBuildDirectory "-p:Loader=$hookLoader" --nologo
+$hookAssemblies = @{}
+foreach ($hookLoader in $hookLoaders) {
+    $hookBuildDirectory = Join-Path $managedBuildRoot "$hookLoader\$Configuration"
+    $hookIntermediateDirectory = Join-Path $managedBuildRoot "$hookLoader\obj"
+    & dotnet build $hookProject --configuration $Configuration --output $hookBuildDirectory "-p:Loader=$hookLoader" `
+        "-p:BaseIntermediateOutputPath=$hookIntermediateDirectory/" --nologo
     if ($LASTEXITCODE -ne 0) {
         throw "$hookLoader hook build failed with exit code $LASTEXITCODE."
     }
-    New-Item -ItemType Directory -Force -Path $hookOutputDirectory | Out-Null
-    Copy-Item -LiteralPath (Join-Path $hookBuildDirectory 'InFalsusCustomSongHook.dll') -Destination $hookOutputDirectory -Force
-    if ($hookLoader -eq 'BepInEx') {
-        Get-ChildItem -LiteralPath $modsOutputDirectory -File | Where-Object {
-            $_.Name -eq 'InFalsusNativeJacketResolverBridge.dll' -or $_.Name -eq 'InLibertasJacketCodec.dll' -or
-            $_.Name -like 'libwebp*.dll' -or $_.Name -like 'libsharpyuv*.dll'
-        } | Copy-Item -Destination $hookOutputDirectory -Force
-    }
-    Get-ChildItem -LiteralPath $hookOutputDirectory -File | Where-Object {
-        $_.Name -like '*.deps.json' -or $_.Extension -eq '.pdb'
-    } | Remove-Item -Force
+    $hookAssemblies[$hookLoader] = Join-Path $hookBuildDirectory 'InFalsusCustomSongHook.dll'
 }
-Get-ChildItem -LiteralPath $modsOutputDirectory -File | Where-Object {
-    $_.Name -like '*.deps.json' -or $_.Extension -eq '.pdb'
-} | Remove-Item -Force
+
+New-Item -ItemType Directory -Force -Path $editorOutputDirectory | Out-Null
+Copy-Item -LiteralPath (Join-Path $editorBuildDirectory 'In Libertas.exe') -Destination $editorOutputDirectory -Force
+Get-ChildItem -LiteralPath $editorBuildDirectory -File -Filter '*.dll' |
+    Copy-Item -Destination $editorOutputDirectory -Force
+Get-ChildItem -LiteralPath $editorBuildDirectory -Directory |
+    Copy-Item -Destination $editorOutputDirectory -Recurse -Force
+
+$hookRuntimeFiles = @(Get-ChildItem -LiteralPath $hookRuntimeDirectory -File -Filter '*.dll' |
+    Select-Object -ExpandProperty FullName)
+foreach ($hookLoader in $hookLoaders) {
+    $hookOutputDirectory = Join-Path $hookOutputRoot $hookLoader
+    New-Item -ItemType Directory -Force -Path $hookOutputDirectory | Out-Null
+    Copy-Item -LiteralPath ($hookRuntimeFiles + $nativeBridgeOutput + $hookAssemblies[$hookLoader]) `
+        -Destination $hookOutputDirectory -Force
+}

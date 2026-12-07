@@ -120,7 +120,10 @@ constexpr char kProjectMagic[] = "10NO";
         speedEvents.append(speedEventToJson(event));
     }
     for (const BookmarkEvent& bookmark : difficulty.bookmarks) {
-        bookmarks.append(QJsonObject{{QStringLiteral("time_ms"), bookmark.timeMilliseconds}});
+        bookmarks.append(QJsonObject{
+            {QStringLiteral("time_ms"), bookmark.timeMilliseconds},
+            {QStringLiteral("label"), bookmark.label},
+        });
     }
 
     return {
@@ -161,8 +164,11 @@ constexpr char kProjectMagic[] = "10NO";
         chart.speedEvents.append(speedEventFromJson(value.toObject()));
     }
     for (const QJsonValue& value : object.value(QStringLiteral("bookmarks")).toArray()) {
-        chart.bookmarks.append({.timeMilliseconds = std::max<qint64>(0,
-            value.toObject().value(QStringLiteral("time_ms")).toInteger())});
+        const QJsonObject bookmark = value.toObject();
+        chart.bookmarks.append({
+            .timeMilliseconds = std::max<qint64>(0, bookmark.value(QStringLiteral("time_ms")).toInteger()),
+            .label = bookmark.value(QStringLiteral("label")).toString(),
+        });
     }
     if (chart.timingPoints.isEmpty()) {
         chart.timingPoints.append(TimingPoint{});
