@@ -109,7 +109,8 @@ void PlaytestSession::load(const ChartData& chart, QVector<TimingPoint> timingPo
         if (!std::isfinite(bpm) || bpm <= 0.0) {
             bpm = 120.0;
         }
-        const double step = 30000.0 / (bpm >= 249.99 ? bpm * 0.5 : bpm);
+        const double tickBpm = bpm >= 249.99 ? bpm * 0.5 : bpm;
+        const double step = 60000.0 / tickBpm * 0.5;
         const auto append = [&](double time, int type) {
             const bool excluded = time < startTime;
             state.ticks.append({nextTickId++, time, type, PlaytestGrade::Pending, excluded, excluded});
@@ -123,16 +124,13 @@ void PlaytestSession::load(const ChartData& chart, QVector<TimingPoint> timingPo
             if (note.kind == NoteKind::Hold) {
                 append(note.startMilliseconds, (note.auxiliary & 0x100U) != 0 ? 3 : 1);
             }
-            double last = note.startMilliseconds;
-            for (qint64 index = 1;; ++index) {
-                const double time = note.startMilliseconds + index * step;
-                if (time > note.endMilliseconds) {
-                    break;
-                }
-                append(time, 3);
-                last = time;
+            const double duration = static_cast<double>(note.endMilliseconds - note.startMilliseconds);
+            double tickOffset = 0.0;
+            while (tickOffset + step <= duration) {
+                tickOffset += step;
+                append(note.startMilliseconds + tickOffset, 3);
             }
-            if (note.endMilliseconds - last >= 2.0) {
+            if (duration - tickOffset >= 2.0) {
                 append(note.endMilliseconds, 3);
             }
         }
@@ -341,9 +339,11 @@ void PlaytestSession::evaluate(const double time, const double monotonicTime) {
         }
     }
     for (auto group = m_groups.begin(); group != m_groups.end(); ++group) {
-        updateSky(group.value(), time, m_contactSkyGroups.value(group.key()));
-        if (m_contactSkyGroups.value(group.key()) && group->lockout == 0.0) {
+        const bool contact = m_contactSkyGroups.value(group.key());
+        updateSky(group.value(), time, contact);
+        if (contact && group->lockout == 0.0) {
             group->acquired = true;
+            m_skyGroupsWithMisses.remove(group.key());
         }
     }
     for (int side = 0; side < 4; ++side) {
@@ -692,6 +692,8 @@ void PlaytestSession::evaluateAutoplay(const double time, const double monotonic
                         m_autoplayLaneEnds[lane] = std::max(m_autoplayLaneEnds[lane],
                             static_cast<double>(state.note.endMilliseconds));
                     }
+                } else {
+                    m_skyGroupsWithMisses.remove(state.note.groupId);
                 }
             }
             while (state.nextTick < state.ticks.size()) {
@@ -883,8 +885,12 @@ void PlaytestSession::commit(PlaytestNoteState& state, PlaytestTick& tick, const
     }
     tick.grade = grade;
     tick.finalized = true;
-    state.missed = state.missed || grade == PlaytestGrade::Miss;
-    if (grade != PlaytestGrade::Miss) {
+    if (grade == PlaytestGrade::Miss) {
+        state.missed = true;
+        if (state.note.kind == NoteKind::Sky) {
+            m_skyGroupsWithMisses.insert(state.note.groupId);
+        }
+    } else {
         state.successfulUntil = std::max(state.successfulUntil, tick.time);
     }
     const int index = static_cast<int>(grade);

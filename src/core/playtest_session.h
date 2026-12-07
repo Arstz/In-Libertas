@@ -3,6 +3,7 @@
 #include "core/chart_project.h"
 
 #include <QtCore/QHash>
+#include <QtCore/QSet>
 #include <array>
 #include <algorithm>
 #include <deque>
@@ -72,6 +73,9 @@ public:
     [[nodiscard]] const QVector<PlaytestNoteState>& notes() const { return m_notes; }
     [[nodiscard]] const PlaytestResult& result() const { return m_result; }
     [[nodiscard]] const std::array<bool, 6>& heldLanes() const { return m_held; }
+    [[nodiscard]] bool skyGroupMissedSinceContact(std::uint64_t groupId) const {
+        return m_skyGroupsWithMisses.contains(groupId);
+    }
     [[nodiscard]] double cursor() const { return std::clamp(m_cursor, 0.0, 1.0); }
     [[nodiscard]] double sweepLeft() const;
     [[nodiscard]] double sweepRight() const;
@@ -121,6 +125,7 @@ private:
     QHash<std::uint64_t, qint64> m_skyGroupEnds;
     QHash<std::uint64_t, bool> m_activeSkyGroups;
     QHash<std::uint64_t, bool> m_contactSkyGroups;
+    QSet<std::uint64_t> m_skyGroupsWithMisses;
     std::array<Lane, 6> m_lanes{};
     std::array<bool, 6> m_held{};
     std::array<double, 6> m_autoplayLaneEnds{};

@@ -472,17 +472,9 @@ void ConveyorView::setPlaytestFrame(const infalsus::PlaytestSession& session, co
     }
     m_playtest = true;
     QSet<std::uint64_t> heldFieldGroups;
-    QSet<std::uint64_t> dueFieldGroups;
     for (const auto& state : session.notes()) {
-        if (state.note.kind != NoteKind::Sky) {
-            continue;
-        }
-        if (state.active) {
+        if (state.note.kind == NoteKind::Sky && state.active) {
             heldFieldGroups.insert(state.note.groupId);
-        }
-        if (!state.consumed && state.note.startMilliseconds <= session.time()
-            && state.note.endMilliseconds >= session.time()) {
-            dueFieldGroups.insert(state.note.groupId);
         }
     }
     for (const auto& state : session.notes()) {
@@ -495,10 +487,10 @@ void ConveyorView::setPlaytestFrame(const infalsus::PlaytestSession& session, co
                 active = active || session.heldLanes()[lane];
             }
         }
-        const bool missing = state.note.kind == NoteKind::Sky && !active
-            && dueFieldGroups.contains(state.note.groupId);
+        const bool missed = state.note.kind == NoteKind::Sky && !active
+            && session.skyGroupMissedSinceContact(state.note.groupId);
         m_playtestNotes.insert(state.note.id, (state.consumed && !state.missed && !holdTail ? 1 : 0)
-            | (active ? 2 : 0) | (missing ? 4 : 0));
+            | (active ? 2 : 0) | (missed ? 4 : 0));
         if (state.note.kind == NoteKind::Hold || state.note.kind == NoteKind::Sky) {
             const qint64 now = static_cast<qint64>(std::floor(session.time()));
             qint64 start = m_playtestNoteStarts.value(state.note.id, state.note.startMilliseconds);
@@ -1459,8 +1451,8 @@ void ConveyorView::drawFieldBoundary(QPainter& painter, const double left, const
 
 void ConveyorView::drawSkyField(QPainter& painter, const ChartNote& note, const int index) {
     const bool held = (m_playtestNotes.value(note.id) & 2) != 0;
-    const bool missing = (m_playtestNotes.value(note.id) & 4) != 0;
-    const QColor fieldColor = missing ? palette::outerNoteRed : palette::skyArea;
+    const bool missed = (m_playtestNotes.value(note.id) & 4) != 0;
+    const QColor fieldColor = missed ? palette::outerNoteRed : palette::skyArea;
     if (!m_playtest && note.endMilliseconds <= m_playbackPositionMilliseconds) {
         return;
     }
