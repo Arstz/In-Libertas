@@ -409,6 +409,16 @@ void FlatView::setPlayheadColor(const QColor& color) {
     update();
 }
 
+void FlatView::setMinimumNoteSizePixels(const int size) {
+    if (m_minimumNoteSizePixels == size) {
+        return;
+    }
+
+    m_minimumNoteSizePixels = size;
+    updateToolCursor();
+    update();
+}
+
 void FlatView::setInvertMousewheelScroll(const bool inverted) {
     if (m_invertMousewheelScroll == inverted) {
         return;
@@ -768,16 +778,15 @@ int FlatView::hitObjectAt(const QPointF& position) const {
         if (hitObject.kind != NoteKind::Tap && hitObject.kind != NoteKind::Hold) {
             continue;
         }
-        const qint64 endTime = hitObject.kind == NoteKind::Hold
-            ? hitObject.endMilliseconds
-            : hitObject.startMilliseconds + kTapDurationMilliseconds;
+        const double startY = timeToY(hitObject.startMilliseconds);
+        const double endY = floorHitObjectEndY(hitObject, startY);
         const LaneSpan startSpan = laneSpan(hitObject, hitObject.startX, hitObject.startWidth);
         const LaneSpan endSpan = laneSpan(hitObject, hitObject.endX, hitObject.endWidth);
         const QPolygonF object{
-            QPointF(area.left() + startSpan.left * laneWidth + 1.0, timeToY(hitObject.startMilliseconds)),
-            QPointF(area.left() + startSpan.right * laneWidth - 1.0, timeToY(hitObject.startMilliseconds)),
-            QPointF(area.left() + endSpan.right * laneWidth - 1.0, timeToY(endTime)),
-            QPointF(area.left() + endSpan.left * laneWidth + 1.0, timeToY(endTime)),
+            QPointF(area.left() + startSpan.left * laneWidth + 1.0, startY),
+            QPointF(area.left() + startSpan.right * laneWidth - 1.0, startY),
+            QPointF(area.left() + endSpan.right * laneWidth - 1.0, endY),
+            QPointF(area.left() + endSpan.left * laneWidth + 1.0, endY),
         };
         if (object.containsPoint(position, Qt::OddEvenFill)) {
             return index;
@@ -798,10 +807,10 @@ int FlatView::floorEndHitObjectAt(const QPointF& position) const {
             continue;
         }
         const LaneSpan endSpan = laneSpan(hitObject, hitObject.endX, hitObject.endWidth);
-        const double endY = timeToY(canResizeTap ? hitObject.startMilliseconds + kTapDurationMilliseconds
-                                                : hitObject.endMilliseconds);
+        const double startY = timeToY(hitObject.startMilliseconds);
+        const double endY = floorHitObjectEndY(hitObject, startY);
         const double hitDistance = canResizeTap
-            ? std::min(kFloorEndEdgeHitDistance, (timeToY(hitObject.startMilliseconds) - endY) / 2.0)
+            ? std::min(kFloorEndEdgeHitDistance, (startY - endY) / 2.0)
             : kFloorEndEdgeHitDistance;
         if (std::abs(position.y() - endY) <= hitDistance
             && position.x() >= area.left() + endSpan.left * laneWidth + 1.0 - hitDistance
@@ -962,13 +971,10 @@ QVector<int> FlatView::hitObjectsInRect(const QRectF& rectangle, const Qt::Keybo
         } else {
             const LaneSpan startSpan = laneSpan(hitObject, hitObject.startX, hitObject.startWidth);
             const LaneSpan endSpan = laneSpan(hitObject, hitObject.endX, hitObject.endWidth);
-            const qint64 endTime = hitObject.kind == NoteKind::Hold
-                ? hitObject.endMilliseconds
-                : hitObject.startMilliseconds + kTapDurationMilliseconds;
             const double left = area.left() + std::min(startSpan.left, endSpan.left) * laneWidth;
             const double right = area.left() + std::max(startSpan.right, endSpan.right) * laneWidth;
-            const double top = timeToY(endTime);
             const double bottom = timeToY(hitObject.startMilliseconds);
+            const double top = floorHitObjectEndY(hitObject, bottom);
             hitObjectBounds = QRectF(left, std::min(top, bottom), right - left, std::abs(bottom - top));
         }
         if (normalizedRectangle.intersects(hitObjectBounds)) {
@@ -1018,7 +1024,8 @@ QVector<int> FlatView::selectionForClick(const int hitObjectIndex, const Qt::Key
 
 double FlatView::hitObjectEndCap(const ChartNote& hitObject) const {
     if (hitObject.kind == NoteKind::Tap) {
-        return kTapDurationMilliseconds;
+        return std::max(static_cast<double>(kTapDurationMilliseconds),
+            m_minimumNoteSizePixels * kMillisecondsPerSecond / m_pixelsPerSecond);
     }
     if (hitObject.kind == NoteKind::Flick) {
         const SkySpan span = flickSpan(hitObject);
@@ -2398,6 +2405,12 @@ double FlatView::playheadY() const {
     return kMargin + static_cast<double>(height() - 2.0 * kMargin) * 0.74;
 }
 
+double FlatView::floorHitObjectEndY(const ChartNote& hitObject, const double startY) const {
+    return hitObject.kind == NoteKind::Tap
+        ? startY - hitObjectEndCap(hitObject) * m_pixelsPerSecond / kMillisecondsPerSecond
+        : timeToY(hitObject.endMilliseconds);
+}
+
 double FlatView::flickTriangleHeight() const {
     return kFlickTriangleHeight * m_pixelsPerSecond / kMaximumPixelsPerSecond;
 }
@@ -2628,9 +2641,8 @@ void FlatView::drawGround(QPainter& painter, const QRectF& area, const int opaci
         if (note.kind != NoteKind::Tap && note.kind != NoteKind::Hold) {
             continue;
         }
-        const qint64 endTime = note.kind == NoteKind::Hold ? note.endMilliseconds : note.startMilliseconds + kTapDurationMilliseconds;
         const double startY = timeToY(note.startMilliseconds);
-        const double endY = timeToY(endTime);
+        const double endY = floorHitObjectEndY(note, startY);
         if (std::max(startY, endY) < area.top() || std::min(startY, endY) > area.bottom()) {
             continue;
         }

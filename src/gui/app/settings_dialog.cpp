@@ -25,11 +25,13 @@
 #include <QtWidgets/QListWidget>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollArea>
+#include <QtWidgets/QSpinBox>
 #include <QtWidgets/QStackedWidget>
 #include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace infalsus::gui {
 
@@ -204,6 +206,7 @@ VisualSettings SettingsDialog::selectedVisualSettings() const {
     result.animatedToolbarUnfolding = m_animatedToolbarUnfolding->isChecked();
     result.autohideToolbar = m_autohideToolbar->isChecked();
     result.noteSize = m_noteSize->value();
+    result.minimumNoteSizePixels = m_minimumNoteSize->value();
 
     return result;
 }
@@ -225,6 +228,11 @@ VisualSettings SettingsDialog::loadVisualSettings() {
         settings.value(QStringLiteral("playtest/note_size"), result.noteSize)).toDouble(&valid);
     if (valid && std::isfinite(noteSize)) {
         result.noteSize = std::clamp(noteSize, kMinimumNoteSize, kMaximumNoteSize);
+    }
+    const int minimumNoteSize = settings.value(QStringLiteral("visuals/minimum_note_size_pixels"),
+        result.minimumNoteSizePixels).toInt(&valid);
+    if (valid && minimumNoteSize >= 0) {
+        result.minimumNoteSizePixels = minimumNoteSize;
     }
 
     return result;
@@ -415,9 +423,16 @@ void SettingsDialog::buildVisualsPage(QStackedWidget* pages) {
     controlsLayout->addWidget(m_playheadColorButton);
     rows->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     rows->addRow(QStringLiteral("Playhead color"), controls);
-    m_noteSize = addMultiplierRow(page, rows, QStringLiteral("Note size"), QStringLiteral("visuals_note_size"),
+    m_noteSize = addMultiplierRow(page, rows, QStringLiteral("Note size (3d)"), QStringLiteral("visuals_note_size"),
         kMinimumNoteSize, kMaximumNoteSize, m_visuals.noteSize, kDefaultNoteSize);
     m_noteSize->setToolTip(QStringLiteral("Scale the vertical size of floor taps in the 3D view and playtest."));
+    m_minimumNoteSize = new QSpinBox(page);
+    m_minimumNoteSize->setObjectName(QStringLiteral("visuals_minimum_note_size"));
+    m_minimumNoteSize->setRange(0, std::numeric_limits<int>::max());
+    m_minimumNoteSize->setSuffix(QStringLiteral(" px"));
+    m_minimumNoteSize->setValue(m_visuals.minimumNoteSizePixels);
+    m_minimumNoteSize->setToolTip(QStringLiteral("Set the minimum height of floor taps in Flat View. Use 0 px for automatic sizing."));
+    rows->addRow(QStringLiteral("Minimum note size"), m_minimumNoteSize);
     rows->addRow(m_animatedToolbarUnfolding);
     rows->addRow(m_autohideToolbar);
     pageLayout->addLayout(rows);
@@ -453,6 +468,7 @@ void SettingsDialog::saveVisualSettings(const VisualSettings& visuals) {
     settings.setValue(QStringLiteral("visuals/animated_toolbar_unfolding"), visuals.animatedToolbarUnfolding);
     settings.setValue(QStringLiteral("visuals/autohide_toolbar"), visuals.autohideToolbar);
     settings.setValue(QStringLiteral("visuals/note_size"), visuals.noteSize);
+    settings.setValue(QStringLiteral("visuals/minimum_note_size_pixels"), visuals.minimumNoteSizePixels);
     settings.remove(QStringLiteral("playtest/note_size"));
 }
 

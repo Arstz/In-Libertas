@@ -2,6 +2,7 @@
 
 #include "gui/state/editor_state.h"
 #include "gui/app/handling_settings.h"
+#include "gui/app/visual_settings.h"
 #include "core/field_groups.h"
 #include "core/waveform.h"
 
@@ -33,6 +34,7 @@ public:
     void setChart(const ChartData& chart);
     void setPlaybackPosition(qint64 positionMilliseconds);
     void setPlayheadColor(const QColor& color);
+    void setMinimumNoteSizePixels(int size);
     void setInvertMousewheelScroll(bool inverted);
     void setConvertNoteHoldOnResize(bool enabled);
     void setMode(FlatViewMode mode);
@@ -195,6 +197,7 @@ private:
     void finishDragNavigation();
     [[nodiscard]] double timeToY(qint64 timeMilliseconds) const;
     [[nodiscard]] double playheadY() const;
+    [[nodiscard]] double floorHitObjectEndY(const ChartNote& hitObject, double startY) const;
     [[nodiscard]] double flickTriangleHeight() const;
     void drawWaveform(QPainter& painter, const QRectF& area) const;
     void drawWaveformEvents(QPainter& painter, const QRectF& area) const;
@@ -214,6 +217,7 @@ private:
     qint64 m_playbackPositionMilliseconds = 0;
     qint64 m_gridDurationMilliseconds = 500;
     double m_pixelsPerSecond = 120.0;
+    int m_minimumNoteSizePixels = kDefaultMinimumNoteSizePixels;
     FlatViewMode m_mode = FlatViewMode::Both;
     EditorTool m_tool = EditorTool::Place;
     QVector<TimingPoint> m_timingPoints;

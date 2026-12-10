@@ -14,6 +14,7 @@ class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
 class QSettings;
+class QSpinBox;
 class QStackedWidget;
 class HitsoundBank;
 class PlaybackController;
@@ -68,6 +69,7 @@ private:
     QCheckBox* m_animatedToolbarUnfolding = nullptr;
     QCheckBox* m_autohideToolbar = nullptr;
     QDoubleSpinBox* m_noteSize = nullptr;
+    QSpinBox* m_minimumNoteSize = nullptr;
     QCheckBox* m_invertMousewheelScroll = nullptr;
     QCheckBox* m_convertNoteHoldOnResize = nullptr;
     std::array<QKeySequenceEdit*, 6> m_playtestLaneEdits{};

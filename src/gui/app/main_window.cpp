@@ -428,6 +428,7 @@ MainWindow::MainWindow(QWidget* parent)
     SettingsDialog::restoreKeybinds(m_keyBindings);
     m_visualSettings = SettingsDialog::loadVisualSettings();
     m_flatView->setPlayheadColor(m_visualSettings.effectivePlayheadColor());
+    m_flatView->setMinimumNoteSizePixels(m_visualSettings.minimumNoteSizePixels);
     m_viewer->setNoteSize(m_visualSettings.noteSize);
     m_handlingSettings = SettingsDialog::loadHandlingSettings();
     m_flatView->setInvertMousewheelScroll(m_handlingSettings.invertMousewheelScroll);
@@ -1242,6 +1243,7 @@ void MainWindow::openSettings() {
         m_hitsounds->load(HitsoundBank::loadFiles());
         m_visualSettings = dialog.selectedVisualSettings();
         m_flatView->setPlayheadColor(m_visualSettings.effectivePlayheadColor());
+        m_flatView->setMinimumNoteSizePixels(m_visualSettings.minimumNoteSizePixels);
         m_viewer->setNoteSize(m_visualSettings.noteSize);
         applyToolsToolbarSettings();
         m_handlingSettings = dialog.selectedHandlingSettings();
