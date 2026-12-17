@@ -146,19 +146,29 @@ static bool allocationAt(BYTE* start, BYTE* end, Allocation& allocation) {
     allocation.operand = reader.cursor;
     if (!reader.read(allocation.originalCapacity) || allocation.originalCapacity <= 0) return false;
     CodeReader precedingStore = reader;
+    CodeReader returnedValue = reader;
+    if (returnedValue.consume({0x0F, 0x10, 0x00})) precedingStore = returnedValue;
     int unusedRegister = 0, unusedOffset = 0;
     if (memoryStore(precedingStore, unusedRegister, unusedOffset)) reader = precedingStore;
     if (!reader.consume({0x48, 0x8B, 0x0D}) || !reader.relativeTarget(allocation.arrayType)
-        || !reader.consume({0xE8}) || !reader.relativeTarget(allocation.allocator)
-        || !reader.consume({0x4C, 0x8B, 0x05}) || !reader.relativeTarget(allocation.memoryMethod)) return false;
+        || !reader.consume({0xE8}) || !reader.relativeTarget(allocation.allocator)) return false;
     int outputOffset = 0, inputOffset = 0;
-    if (!stackAddress(reader, true, outputOffset) || !reader.consume({0x48, 0x8B, 0xD0})
-        || !reader.consume({0xE8}) || !reader.relativeTarget(allocation.memoryConstructor)
-        || !stackAddress(reader, false, inputOffset) || outputOffset != inputOffset) return false;
+    if (reader.cursor == end) return false;
+    if (*reader.cursor == 0x4C) {
+        if (!reader.consume({0x4C, 0x8B, 0x05}) || !reader.relativeTarget(allocation.memoryMethod)
+            || !stackAddress(reader, true, outputOffset) || !reader.consume({0x48, 0x8B, 0xD0})
+            || !reader.consume({0xE8}) || !reader.relativeTarget(allocation.memoryConstructor)
+            || !stackAddress(reader, false, inputOffset) || outputOffset != inputOffset) return false;
+    } else {
+        if (!reader.consume({0x48, 0x8B, 0xD0}) || !stackAddress(reader, true, outputOffset)
+            || !reader.consume({0x45, 0x33, 0xC0, 0xE8})
+            || !reader.relativeTarget(allocation.memoryConstructor)) return false;
+    }
     if (reader.cursor != end && *reader.cursor == 0xBA) {
         int nextCapacity = 0;
         if (!reader.consume({0xBA}) || !reader.read(nextCapacity)) return false;
     }
+    if (allocation.memoryMethod == nullptr && !reader.consume({0x0F, 0x10, 0x00})) return false;
     return memoryStore(reader, allocation.ownerRegister, allocation.fieldOffset);
 }
 
@@ -186,13 +196,14 @@ static bool findAllocations(BYTE* constructor, int recordField, int coordinateFi
         && pair.records.allocator == pair.coordinates.allocator
         && pair.records.memoryConstructor == pair.coordinates.memoryConstructor
         && pair.records.arrayType != pair.coordinates.arrayType
-        && pair.records.memoryMethod != pair.coordinates.memoryMethod
         && accessible(pair.records.allocator, 1, true)
         && accessible(pair.records.memoryConstructor, 1, true)
         && accessible(pair.records.arrayType, sizeof(void*), false)
         && accessible(pair.coordinates.arrayType, sizeof(void*), false)
-        && accessible(pair.records.memoryMethod, sizeof(void*), false)
-        && accessible(pair.coordinates.memoryMethod, sizeof(void*), false);
+        && ((pair.records.memoryMethod == nullptr && pair.coordinates.memoryMethod == nullptr)
+            || (pair.records.memoryMethod != pair.coordinates.memoryMethod
+                && accessible(pair.records.memoryMethod, sizeof(void*), false)
+                && accessible(pair.coordinates.memoryMethod, sizeof(void*), false)));
 }
 
 static bool installedAllocationsMatch() {

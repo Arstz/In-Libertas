@@ -4,9 +4,9 @@ extern alias GameDataInterop;
 using System;
 using HarmonyLib;
 #if BEPINEX
-using _SH = GameDataInterop::_K._SH;
+using SongCardModel = GameDataInterop::_l._vI;
 #else
-using Il2Cpp_K;
+using SongCardModel = Il2Cpp_l._vI;
 #endif
 #if BEPINEX
 using ifapp.Game.Data;
@@ -21,19 +21,19 @@ using Il2Cppifapp.Game.Scenes.SongSelect;
 
 namespace InFalsusCustomSongHook;
 
-[HarmonyPatch(typeof(LargeSongCard), nameof(LargeSongCard._OS))]
+[HarmonyPatch(typeof(LargeSongCard), nameof(LargeSongCard._vR))]
 internal static class CustomSongCardCopyrightPatch
 {
     [HarmonyPrefix]
-    private static void Prefix(ref _SH __0)
+    private static void Prefix(ref SongCardModel __0)
     {
         try
         {
-            SongInfo song = __0?._WEb;
+            SongInfo song = __0?._Apb;
             if (song is null || CustomSongInstaller.FindActiveSongByBaseName(song.BaseName) is null)
                 return;
 
-            int slot = (byte)__0._xEb switch
+            int slot = (byte)__0._bpb switch
             {
                 1 => 0,
                 2 => 1,
@@ -48,7 +48,7 @@ internal static class CustomSongCardCopyrightPatch
                 ? CustomSongInstaller.FindActiveSongByChartKey(chart.Id + ".spc") : null;
             string copyright = config?.ChartDesigner ?? string.Empty;
             song.Copyright = copyright.Length == 1 ? copyright + "\u200B" : copyright;
-            __0._WEb = song;
+            __0._Apb = song;
         }
         catch (Exception exception)
         {

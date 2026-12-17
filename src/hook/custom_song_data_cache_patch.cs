@@ -12,7 +12,7 @@ namespace InFalsusCustomSongHook;
 /// tutorial BitArray. This prefix is the authoritative install boundary for
 /// the expandable library; frame-based probing is only a fallback.
 /// </summary>
-[HarmonyPatch(typeof(SongData), nameof(SongData._yOA))]
+[HarmonyPatch(typeof(SongData), nameof(SongData._ccb))]
 internal static class CustomSongDataCachePatch
 {
     [HarmonyPrefix]

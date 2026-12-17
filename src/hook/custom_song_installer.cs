@@ -51,14 +51,11 @@ internal static partial class CustomSongInstaller
         new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, SongId> LibrarySongIdsByChartKey =
         new(StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<ushort, byte> _libraryChartDifficulties = new();
     private static bool _complete;
     private static bool _installing;
     private static bool _earlyBoundaryUnavailableReported;
     private static bool _libraryInstalled;
-    private static bool _collectionAssetProbeComplete;
-    private static int _stockPackCount;
-    private static int[] _collectionStylePackIds;
-    private static int _collectionAssetProbeFrames;
 
     internal static CustomSongConfig ActiveConfig { get; private set; }
     internal static string CustomBaseName { get; private set; }
@@ -84,28 +81,6 @@ internal static partial class CustomSongInstaller
         CustomSongMod.Log.Msg("[CustomSong] preparing installer method: " + method);
         RuntimeHelpers.PrepareMethod(method.MethodHandle);
         CustomSongMod.Log.Msg("[CustomSong] prepared installer method: " + method);
-    }
-
-    internal static void Tick()
-    {
-        if (!_libraryInstalled || _collectionAssetProbeComplete || ++_collectionAssetProbeFrames % 30 != 0)
-            return;
-        try
-        {
-            Il2CppReferenceArray<UnityEngine.Object> objects =
-                Resources.FindObjectsOfTypeAll(Il2CppType.Of<PackSelectScene>());
-            for (int index = 0; index < objects.Length; index++)
-            {
-                PackSelectScene scene = objects[index].TryCast<PackSelectScene>();
-                if (scene?.packSelectSceneAssets is null) continue;
-                ApplyCollectionAssets(scene.packSelectSceneAssets);
-                return;
-            }
-        }
-        catch (Exception exception)
-        {
-            CustomSongMod.Log.Warning("[CustomSong] collection visual-style probe failed: " + exception.Message);
-        }
     }
 
     internal static CustomSongConfig FindActiveSongByChartKey(string chartKey)
@@ -234,8 +209,7 @@ internal static partial class CustomSongInstaller
     }
 
     /// <summary>
-    /// Runs from the prefix of SongData._yOA. Unlike an OnUpdate probe, this
-    /// is guaranteed to execute before the native method allocates _Ffb from
+    /// Runs at the native song-cache boundary, before the selector filter is allocated from
     /// allSongInfo.Length. DataAccess itself is constructed later on the
     /// shipped startup path, so this route resolves the sibling Scriptable
     /// Object assets directly and the later DataAccess consumes those same
@@ -269,7 +243,7 @@ internal static partial class CustomSongInstaller
                 InstallLibrary(targetSongData, packData, dynamicStrings, config);
                 ActiveConfig = config;
                 _complete = true;
-                CustomSongMod.Log.Msg("[CustomSong] library installed at SongData._yOA cache boundary.");
+                CustomSongMod.Log.Msg("[CustomSong] library installed at the SongData cache boundary.");
             }
             catch (Exception exception)
             {
@@ -318,7 +292,7 @@ internal static partial class CustomSongInstaller
     /// <summary>
     /// Extends the real SongData table before its selector caches are built,
     /// then appends real PackInfo records.  This is deliberately an early,
-    /// all-at-once operation: resizing after _Ffb has been created leaves the
+    /// all-at-once operation: resizing after the selector filter has been created leaves the
     /// native selector's BitArray shorter than allSongInfo.
     /// </summary>
     private static void InstallLibrary(DataAccess dataAccess, CustomSongConfig root)
@@ -338,10 +312,8 @@ internal static partial class CustomSongInstaller
         _baseline ??= new CustomLibrarySnapshot(songData, packData, dynamicStrings);
         Il2CppReferenceArray<SongInfo> oldSongs = songData.allSongInfo ??
             throw new InvalidOperationException("SongData.allSongInfo is unavailable.");
-        Il2CppReferenceArray<PackInfo> oldPacks = packData.PackInfo ??
-            throw new InvalidOperationException("PackData.PackInfo is unavailable.");
 
-        bool rebuildingEarlyCache = songData._Ffb is not null;
+        bool rebuildingEarlyCache = songData._Jpb is not null;
         if (rebuildingEarlyCache)
         {
             if (!_reloading && Resources.FindObjectsOfTypeAll(Il2CppType.Of<SongSelectScene>()).Length != 0)
@@ -351,39 +323,18 @@ internal static partial class CustomSongInstaller
 
         List<LibrarySong> planned = new();
         HashSet<string> usedBaseNames = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<ushort> usedPackIds = new();
-        HashSet<string> usedPackSlugs = new(StringComparer.OrdinalIgnoreCase);
         for (int index = 0; index < oldSongs.Length; index++)
         {
             SongInfo song = oldSongs[index];
             if (song is not null && !string.IsNullOrWhiteSpace(song.BaseName))
                 usedBaseNames.Add(song.BaseName);
         }
-        for (int index = 0; index < oldPacks.Length; index++)
-        {
-            PackInfo pack = oldPacks[index];
-            if (pack is null) continue;
-            usedPackIds.Add(pack.Id.Value);
-            if (!string.IsNullOrWhiteSpace(pack.Slug)) usedPackSlugs.Add(pack.Slug);
-        }
 
         using CustomSongIdRegistry songIds = CustomSongIdRegistry.Open(CustomSongConfig.SongIdRegistryPath, oldSongs.Length);
-        int[] stylePackIds = new int[root.Collections.Length];
-        for (int collectionIndex = 0; collectionIndex < root.Collections.Length; collectionIndex++) {
-            CustomSongCollection collection = root.Collections[collectionIndex];
-            int runtimePackId = oldPacks.Length + collectionIndex;
-            if (runtimePackId > ushort.MaxValue)
-                throw new InvalidOperationException("custom library exceeds the PackId range.");
-            if (!usedPackIds.Add((ushort)runtimePackId) || !usedPackSlugs.Add(collection.Slug))
-                throw new InvalidOperationException($"custom collection '{collection.Slug}' conflicts with an existing PackData id or slug.");
-
-            if (collection.PackId != runtimePackId)
-                CustomSongMod.Log.Msg($"[CustomSong] collection '{collection.Slug}' PackId {collection.PackId}->{runtimePackId} (PackInfo index).");
-            collection.PackId = (ushort)runtimePackId;
-            int stylePackIndex = FindPackIndexBySlug(
-                oldPacks,
-                string.IsNullOrWhiteSpace(collection.StylePackSlug) ? "act-4" : collection.StylePackSlug);
-            stylePackIds[collectionIndex] = oldPacks[stylePackIndex].Id.Value;
+        List<LibraryCollection> collections = new();
+        var oldPacks = packData.PackInfo ?? throw new InvalidOperationException("PackData.PackInfo is unavailable.");
+        foreach (CustomSongCollection collection in root.Collections) {
+            List<SongId> members = new(collection.Songs.Length);
             foreach (CustomSongConfig config in collection.Songs)
             {
                 if (config.TemplateSongId >= oldSongs.Length || oldSongs[config.TemplateSongId] is null)
@@ -399,28 +350,27 @@ internal static partial class CustomSongInstaller
                 List<LibraryChart> charts = new();
                 foreach (CustomSongConfig entry in config.ExpandDifficulties())
                     charts.Add(new LibraryChart(entry, FindTemplateChart(templateSong, entry.Difficulty)));
-                planned.Add(new LibrarySong(
-                    collectionIndex,
-                    new SongId { Value = songIds.GetOrAllocate(baseName) },
-                    config,
-                    baseName,
-                    templateSong,
-                    charts));
+                SongId id = new() { Value = songIds.GetOrAllocate(baseName) };
+                planned.Add(new LibrarySong(id, config, baseName, templateSong, charts));
+                members.Add(id);
             }
+            collections.Add(PlanCollection(oldPacks, collections.Count, collection, members));
         }
 
         songIds.Commit();
         if (rebuildingEarlyCache) {
-            songData._Ffb = null;
-            songData._Efb = null;
+            songData._Jpb = null;
+            songData._Ipb = null;
             CustomSongMod.Log.Msg("[CustomSong] rebuilding startup SongData caches after early deserialization.");
         }
         Il2CppReferenceArray<SongInfo> nextSongs = new(songIds.SongTableLength);
         for (int index = 0; index < oldSongs.Length; index++) nextSongs[index] = oldSongs[index];
 
+        Dictionary<ushort, byte> chartDifficulties = new(planned.Count);
         foreach (LibrarySong item in planned)
         {
             List<SongChartInfo> charts = new();
+            byte availableDifficulties = 0;
             foreach (LibraryChart source in item.Charts)
             {
                 SongChartInfo chart = CloneChart(source.TemplateChart);
@@ -429,15 +379,17 @@ internal static partial class CustomSongInstaller
                 chart.Difficulty = (ChartDifficultyFlag)source.Config.Difficulty;
                 chart.Rating = source.Config.Rating;
                 chart.LevelSectionIndicator = source.Config.LevelSectionIndicator ?? source.TemplateChart.LevelSectionIndicator;
-                chart.DisplayChartDesigner = source.Config.ChartDesigner ?? source.TemplateChart.DisplayChartDesigner;
+                chart.DisplayChartDesigners = GetChartDesigners(source.Config, source.TemplateChart);
                 chart.DisplayJacketDesigner = source.Config.JacketDesigner ?? source.TemplateChart.DisplayJacketDesigner;
                 charts.Add(chart);
+                availableDifficulties |= source.Config.Difficulty;
                 CopyChartJacket(songData, source.TemplateChart.Id, source.Config.ChartId, source.Config);
                 LibrarySongsByChartKey.Add(source.Config.ChartKey, source.Config);
                 LibraryTemplateBaseNames.Add(source.Config.ChartKey, item.TemplateSong.BaseName);
                 LibraryTemplateKeys.Add(source.Config.ChartKey, source.TemplateChart.Id + ".spc");
                 LibrarySongIdsByChartKey.Add(source.Config.ChartKey, item.SongId);
             }
+            chartDifficulties.Add(item.SongId.Value, availableDifficulties);
 
             SongInfo song = CloneSong(item.TemplateSong);
             song.Id = item.SongId;
@@ -460,56 +412,19 @@ internal static partial class CustomSongInstaller
         }
 
         songData.allSongInfo = nextSongs;
-        AppendCollections(packData, root.Collections, planned);
-        AppendCollectionDisplayMetadata(dynamicStrings, root.Collections);
+        InstallCollections(oldPacks, dynamicStrings, collections);
         dynamicStrings.OnAfterDeserialize();
 
         // OnAfterDeserialize clears resolver dictionaries. Build them only
         // after every array has its final size, including the tutorial filter.
         songData.OnAfterDeserialize();
         NativeSongDataBridge.ResetSongIdJacketCache(songData);
-        songData._yOA();
-        packData.OnAfterDeserialize();
-
-        _stockPackCount = oldPacks.Length;
-        _collectionStylePackIds = stylePackIds;
+        songData._ccb();
+        _libraryChartDifficulties = chartDifficulties;
         _libraryInstalled = true;
         CustomSongMod.Log.Msg($"[CustomSong] persistent SongId registry: {CustomSongConfig.SongIdRegistryPath}; reservedTableLength={songIds.SongTableLength}");
         CustomSongMod.Log.Msg(
-            $"[CustomSong] expanded SongData {oldSongs.Length}->{nextSongs.Length}; PackData {oldPacks.Length}->{packData.PackInfo.Length}; selectorFilter={songData._Ffb?.Length ?? -1}; rebuiltEarlyCache={rebuildingEarlyCache}");
-    }
-
-    private static void AppendCollections(
-        PackData packData,
-        CustomSongCollection[] collections,
-        List<LibrarySong> planned)
-    {
-        Il2CppReferenceArray<PackInfo> oldPacks = packData.PackInfo;
-        Il2CppReferenceArray<PackInfo> nextPacks = new(oldPacks.Length + collections.Length);
-        for (int index = 0; index < oldPacks.Length; index++) nextPacks[index] = oldPacks[index];
-        for (int collectionIndex = 0; collectionIndex < collections.Length; collectionIndex++)
-        {
-            List<SongId> ids = new();
-            foreach (LibrarySong item in planned)
-                if (item.CollectionIndex == collectionIndex) ids.Add(item.SongId);
-            Il2CppStructArray<SongId> songIds = new(ids.Count);
-            for (int songIndex = 0; songIndex < ids.Count; songIndex++) songIds[songIndex] = ids[songIndex];
-            CustomSongCollection collection = collections[collectionIndex];
-            nextPacks[oldPacks.Length + collectionIndex] = new PackInfo
-            {
-                Id = new PackId { Value = collection.PackId },
-                Slug = collection.Slug,
-                SongIds = songIds,
-            };
-        }
-        packData.PackInfo = nextPacks;
-    }
-
-    private static int FindPackIndexBySlug(Il2CppReferenceArray<PackInfo> packs, string slug)
-    {
-        for (int index = 0; index < packs.Length; index++)
-            if (string.Equals(packs[index]?.Slug, slug, StringComparison.OrdinalIgnoreCase)) return index;
-        throw new InvalidOperationException($"stylePackSlug '{slug}' was not found in PackData.");
+            $"[CustomSong] prepared {collections.Count} Arcade packs with {planned.Count} songs; SongData {oldSongs.Length}->{nextSongs.Length}.");
     }
 
     private static void AppendSongDisplayMetadata(
@@ -523,16 +438,6 @@ internal static partial class CustomSongInstaller
             string.IsNullOrWhiteSpace(config.Artist) ? "Custom Artist" : config.Artist, "artist");
         AppendText(dynamicStrings?.jacketIllustratorNameTypeMapping, songId,
             string.IsNullOrWhiteSpace(config.JacketDesigner) ? "Custom jacket" : config.JacketDesigner, "jacket illustrator");
-    }
-
-    private static void AppendCollectionDisplayMetadata(
-        DynamicStringMapping dynamicStrings,
-        CustomSongCollection[] collections)
-    {
-        if (dynamicStrings?.packIdTypeMapping is null)
-            throw new InvalidOperationException("Pack title mapping is unavailable.");
-        foreach (CustomSongCollection collection in collections)
-            AppendText(dynamicStrings.packIdTypeMapping, new PackId { Value = collection.PackId }, collection.Title, "pack title");
     }
 
     private static void AppendText<T>(
@@ -559,7 +464,7 @@ internal static partial class CustomSongInstaller
             if (existingIndex >= mapping.IdValues.Count)
                 throw new InvalidOperationException($"{fieldName} mapping has mismatched id/value counts.");
 #if BEPINEX
-            NativeTextMapping.StoreValue(mapping.IdValues, values, existingIndex);
+            NativeValueList.Store(mapping.IdValues, values, existingIndex);
 #else
             mapping.IdValues[existingIndex] = values;
 #endif
@@ -570,7 +475,7 @@ internal static partial class CustomSongInstaller
         {
             mapping.Ids.Add(id);
 #if BEPINEX
-            NativeTextMapping.StoreValue(mapping.IdValues, values);
+            NativeValueList.Store(mapping.IdValues, values);
 #else
             mapping.IdValues.Add(values);
 #endif
@@ -579,7 +484,7 @@ internal static partial class CustomSongInstaller
 #if BEPINEX
         NativeTextMapping.Set(mapping, id, values);
 #else
-        mapping._TZA();
+        mapping._GNb();
 #endif
     }
 
@@ -613,48 +518,10 @@ internal static partial class CustomSongInstaller
                     break;
                 }
             }
-            AppendText(dynamicStrings.packIdTypeMapping, new PackId { Value = collection.PackId },
-                collection.Title, "pack title");
         }
+        AppendCollectionDisplayMetadata(dynamicStrings, _collections);
 
-        CustomSongMod.Log.Msg("[CustomSong] reapplied custom title/artist mappings after DynamicStringMapping deserialization.");
-    }
-
-    internal static void ApplyCollectionAssets(PackSelectSceneAssets assets) {
-        if (!_libraryInstalled || assets?.packToAssets is null) return;
-        CaptureCollectionAssets(assets);
-        _collectionAssetProbeComplete = false;
-        try
-        {
-            var oldAssets = assets.packToAssets;
-            if (oldAssets.Length < _stockPackCount)
-                throw new InvalidOperationException($"pack style table shrank to {oldAssets.Length}; expected at least {_stockPackCount}.");
-            assets.packToAssets = AssignCollectionStyles(oldAssets, _collectionStylePackIds, _stockPackCount);
-            _collectionAssetProbeComplete = true;
-            CustomSongMod.Log.Msg($"[CustomSong] assigned collection visual styles by PackId: {oldAssets.Length}->{assets.packToAssets.Length}; customStart={_stockPackCount}; count={_collectionStylePackIds.Length}");
-        }
-        catch (Exception exception)
-        {
-            CustomSongMod.Log.Error("[CustomSong] collection visual-style install failed: " + exception);
-        }
-    }
-
-    private static Il2CppReferenceArray<PackSelectSceneAssets.SongSelectPackAssets> AssignCollectionStyles(
-        Il2CppReferenceArray<PackSelectSceneAssets.SongSelectPackAssets> source, int[] sourcePackIds, int firstCustomPackId) {
-        Il2CppReferenceArray<PackSelectSceneAssets.SongSelectPackAssets> next =
-            new(Math.Max(source.Length, firstCustomPackId + sourcePackIds.Length));
-
-        for (int index = 0; index < source.Length; index++) next[index] = source[index];
-        for (int index = 0; index < sourcePackIds.Length; index++) {
-            int sourcePackId = sourcePackIds[index];
-            if (sourcePackId < 0 || sourcePackId >= source.Length)
-                throw new IndexOutOfRangeException($"style PackId {sourcePackId} is outside {source.Length} visual assets.");
-            PackSelectSceneAssets.SongSelectPackAssets style = source[sourcePackId];
-            CustomPackJacketOverride.Apply(style, sourcePackId);
-            next[firstCustomPackId + index] = style;
-        }
-
-        return next;
+        CustomSongMod.Log.Msg("[CustomSong] reapplied custom song and pack mappings after DynamicStringMapping deserialization.");
     }
 
     private sealed class LibraryChart
@@ -670,16 +537,14 @@ internal static partial class CustomSongInstaller
 
     private sealed class LibrarySong
     {
-        internal LibrarySong(int collectionIndex, SongId songId, CustomSongConfig config, string baseName, SongInfo templateSong, List<LibraryChart> charts)
+        internal LibrarySong(SongId songId, CustomSongConfig config, string baseName, SongInfo templateSong, List<LibraryChart> charts)
         {
-            CollectionIndex = collectionIndex;
             SongId = songId;
             Config = config;
             BaseName = baseName;
             TemplateSong = templateSong;
             Charts = charts;
         }
-        internal int CollectionIndex { get; }
         internal SongId SongId { get; }
         internal CustomSongConfig Config { get; }
         internal string BaseName { get; }
@@ -714,7 +579,7 @@ internal static partial class CustomSongInstaller
         // Initialize the original caches before mutation. The later custom
         // record receives a unique BaseName and explicitly rebuilds the name
         // map; the fixed-size selector BitArray must remain allocated.
-        songData._yOA();
+        songData._ccb();
 
         string customBaseName = GetCustomBaseName(config);
         if (string.IsNullOrWhiteSpace(customBaseName))
@@ -734,7 +599,7 @@ internal static partial class CustomSongInstaller
         customChart.Difficulty = (ChartDifficultyFlag)config.Difficulty;
         customChart.Rating = config.Rating;
         customChart.LevelSectionIndicator = config.LevelSectionIndicator ?? templateChart.LevelSectionIndicator;
-        customChart.DisplayChartDesigner = config.ChartDesigner ?? templateChart.DisplayChartDesigner;
+        customChart.DisplayChartDesigners = GetChartDesigners(config, templateChart);
         customChart.DisplayJacketDesigner = config.JacketDesigner ?? templateChart.DisplayJacketDesigner;
 
         SongInfo customSong = CloneSong(templateSong);
@@ -753,7 +618,7 @@ internal static partial class CustomSongInstaller
         // Rebuild the BaseName identity cache from the now-unique record. It
         // was initialized before mutation specifically to avoid the earlier
         // duplicate-key exception; nulling it is now safe and necessary.
-        songData._Efb = null;
+        songData._Ipb = null;
 
         CopySongJacket(songData, templateSong.Id, customSongId, config);
         // SongSelect's card uses the song-ID jacket entry, but gameplay's
@@ -765,15 +630,15 @@ internal static partial class CustomSongInstaller
         AddPackMembership(packData, packIndex, customSongId);
 
         // The appended jacket records change their serialized-array counts, so
-        // _yOA rebuilds those two dictionaries.  Its already-populated BaseName
+        // The cache rebuild recreates those two dictionaries. Its already-populated BaseName
         // dictionary and fixed-size tutorial filter intentionally stay intact.
         songData.OnAfterDeserialize();
 
         // Retain the original fixed-size selector filter. The verified slot is
         // already false in it; replacing or resizing this array is unsafe.
-        if (songData._Ffb is null || config.SongId >= songData._Ffb.Length)
+        if (songData._Jpb is null || config.SongId >= songData._Jpb.Length)
             throw new InvalidOperationException("SongData selector filter is unavailable or too short.");
-        bool filterBefore = songData._Ffb.Get(config.SongId);
+        bool filterBefore = songData._Jpb.Get(config.SongId);
 
         packData.OnAfterDeserialize();
         TemplateBaseName = templateSong.BaseName;
@@ -807,7 +672,7 @@ internal static partial class CustomSongInstaller
                 Id = string.Empty,
                 Available = false,
                 Difficulty = 0,
-                DisplayChartDesigner = string.Empty,
+                DisplayChartDesigners = Array.Empty<string>(),
                 DisplayJacketDesigner = string.Empty,
                 Rating = 0,
                 LevelSectionIndicator = "?",
@@ -888,12 +753,29 @@ internal static partial class CustomSongInstaller
         }
     }
 
+    private static Il2CppStringArray GetChartDesigners(CustomSongConfig config, SongChartInfo template)
+    {
+        if (config.ChartDesigner is null) return template.DisplayChartDesigners;
+        return string.IsNullOrEmpty(config.ChartDesigner)
+            ? Array.Empty<string>()
+            : new[] { config.ChartDesigner };
+    }
+
+    internal static bool TryGetLibraryChartEligibility(ushort songId, byte difficulty, out bool playable) {
+        lock (Gate) {
+            playable = false;
+            if (!_libraryChartDifficulties.TryGetValue(songId, out byte available)) return false;
+            playable = _arcadePacksActive && (difficulty is 1 or 2 or 4 or 8) && (available & difficulty) != 0;
+            return true;
+        }
+    }
+
     private static SongChartInfo CloneChart(SongChartInfo source) => new()
     {
         Id = source.Id,
         Available = source.Available,
         Difficulty = source.Difficulty,
-        DisplayChartDesigner = source.DisplayChartDesigner,
+        DisplayChartDesigners = source.DisplayChartDesigners,
         DisplayJacketDesigner = source.DisplayJacketDesigner,
         Rating = source.Rating,
         LevelSectionIndicator = source.LevelSectionIndicator,
@@ -908,7 +790,7 @@ internal static partial class CustomSongInstaller
             if (!string.IsNullOrWhiteSpace(config.PackSlug) &&
                 !string.Equals(pack.Slug, config.PackSlug, StringComparison.OrdinalIgnoreCase))
                 continue;
-            if (string.IsNullOrWhiteSpace(config.PackSlug) && !pack._VnA(templateSongId))
+            if (string.IsNullOrWhiteSpace(config.PackSlug) && !pack._Nab(templateSongId))
                 continue;
             return index;
         }
@@ -946,6 +828,8 @@ internal static partial class CustomSongInstaller
             SongId = customSongId,
             JacketLargeMaterial = template.JacketLargeMaterial,
             JacketSmallMaterial = template.JacketSmallMaterial,
+            JacketLargeTexture = template.JacketLargeTexture,
+            JacketSmallTexture = template.JacketSmallTexture,
         };
         bool applied = CustomJacketOverride.ApplySelectorReferences(copy, config);
 
@@ -980,6 +864,7 @@ internal static partial class CustomSongInstaller
             Id = sourcePack.Id,
             Slug = sourcePack.Slug,
             SongIds = nextIds,
+            ExternalURL = sourcePack.ExternalURL,
         };
         nextPacks[packIndex] = pack;
         packData.PackInfo = nextPacks;
@@ -997,6 +882,8 @@ internal static partial class CustomSongInstaller
                 ChartId = customChartId,
                 JacketLargeMaterial = source.JacketLargeMaterial,
                 JacketSmallMaterial = source.JacketSmallMaterial,
+                JacketLargeTexture = source.JacketLargeTexture,
+                JacketSmallTexture = source.JacketSmallTexture,
             };
             bool applied = CustomJacketOverride.ApplyChartReferences(copy, config);
             songData.chartIdJacketMaterials = Append(oldEntries, copy);
@@ -1047,7 +934,7 @@ internal static partial class CustomSongInstaller
         string resolved = string.IsNullOrWhiteSpace(text) ? "Custom Song" : text;
         DynamicStringMapping.TextMappingValues values = CreateTextValues(resolved, localizations);
 #if BEPINEX
-        NativeTextMapping.StoreValue(mapping.IdValues, values, index);
+        NativeValueList.Store(mapping.IdValues, values, index);
 #else
         mapping.IdValues[index] = values;
 #endif
@@ -1057,7 +944,7 @@ internal static partial class CustomSongInstaller
 #if BEPINEX
         NativeTextMapping.Set(mapping, songId, values);
 #else
-        mapping._TZA();
+        mapping._GNb();
 #endif
     }
 

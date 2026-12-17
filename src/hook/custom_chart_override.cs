@@ -8,11 +8,6 @@ using _b;
 using Il2Cpp_b;
 #endif
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
-#if BEPINEX
-using _n;
-#else
-using Il2Cpp_n;
-#endif
 
 namespace InFalsusCustomSongHook;
 
@@ -20,7 +15,7 @@ namespace InFalsusCustomSongHook;
 /// Supplies a decoded external ICP1 chart for either the injected chart key or
 /// an existing stock carrier key. Carrier mode has no SongData dependency.
 /// </summary>
-[HarmonyPatch(typeof(_S), nameof(_S._Gab))]
+[HarmonyPatch(typeof(_x), nameof(_x._xA))]
 internal static class CustomChartOverride
 {
     private static readonly object Gate = new();

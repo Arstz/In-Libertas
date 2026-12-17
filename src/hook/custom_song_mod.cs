@@ -3,6 +3,7 @@ using MelonLoader;
 
 [assembly: MelonInfo(typeof(InFalsusCustomSongHook.CustomSongMod), "In Falsus Custom Song Hook", InFalsusCustomSongHook.CustomSongRuntime.Version, "Arstz")]
 [assembly: MelonGame("lowiro", "infalsus")]
+[assembly: HarmonyDontPatchAll]
 
 namespace InFalsusCustomSongHook;
 

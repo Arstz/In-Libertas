@@ -54,21 +54,25 @@ internal static class CustomJacketOverride
     }
 
     private static void ReleasePair(RuntimeJacketPair pair) {
-        if (NativeJacketResolverOverride.ReleaseMaterials(pair.Large.Material, pair.Small.Material)) pair.Dispose();
+        bool materialsReleased = NativeJacketResolverOverride.ReleaseAssets(pair.Large.Material, pair.Small.Material);
+        bool texturesReleased = NativeJacketResolverOverride.ReleaseAssets(pair.Large.Texture, pair.Small.Texture);
+        if (materialsReleased && texturesReleased) pair.Dispose();
     }
 
     internal static bool ApplySelectorReferences(SongJacketEntry entry, CustomSongConfig config)
     {
         if (entry is null || config is null || !config.EnableLoosePngJackets) return false;
         return TryApply(entry.JacketLargeMaterial, entry.JacketSmallMaterial, config,
-            (large, small) => { entry.JacketLargeMaterial = large; entry.JacketSmallMaterial = small; });
+            (large, small) => { entry.JacketLargeMaterial = large; entry.JacketSmallMaterial = small; },
+            (large, small) => { entry.JacketLargeTexture = large; entry.JacketSmallTexture = small; });
     }
 
     internal static bool ApplyChartReferences(SongDataChartJacketEntry entry, CustomSongConfig config)
     {
         if (entry is null || config is null || !config.EnableLoosePngJackets) return false;
         return TryApply(entry.JacketLargeMaterial, entry.JacketSmallMaterial, config,
-            (large, small) => { entry.JacketLargeMaterial = large; entry.JacketSmallMaterial = small; });
+            (large, small) => { entry.JacketLargeMaterial = large; entry.JacketSmallMaterial = small; },
+            (large, small) => { entry.JacketLargeTexture = large; entry.JacketSmallTexture = small; });
     }
 
     internal static void QueueSelector(SongData songData, SongId songId, CustomSongConfig config) =>
@@ -104,7 +108,8 @@ internal static class CustomJacketOverride
         AssetReferenceT<Material> templateLarge,
         AssetReferenceT<Material> templateSmall,
         CustomSongConfig config,
-        Action<AssetReferenceT<Material>, AssetReferenceT<Material>> apply)
+        Action<AssetReferenceT<Material>, AssetReferenceT<Material>> applyMaterials,
+        Action<AssetReferenceT<Texture2D>, AssetReferenceT<Texture2D>> applyTextures)
     {
         lock (Gate)
         {
@@ -127,7 +132,10 @@ internal static class CustomJacketOverride
             if (!NativeJacketResolverOverride.TryConfigure(pair.Large.Material, pair.Small.Material,
                 out AssetReferenceT<Material> largeMarker, out AssetReferenceT<Material> smallMarker))
                 return false;
-            apply(largeMarker, smallMarker);
+            applyMaterials(largeMarker, smallMarker);
+            if (NativeJacketResolverOverride.TryConfigure(pair.Large.Texture, pair.Small.Texture,
+                out AssetReferenceT<Texture2D> largeTextureMarker, out AssetReferenceT<Texture2D> smallTextureMarker))
+                applyTextures(largeTextureMarker, smallTextureMarker);
             return true;
         }
     }
@@ -188,7 +196,7 @@ internal static class CustomJacketOverride
                 if (!ApplySelectorReferences(entry, record.Config)) return false;
                 entries[index] = entry;
                 NativeSongDataBridge.ResetSongIdJacketCache(record.SongData);
-                record.SongData._yOA();
+                record.SongData._ccb();
                 return true;
             }
             return true;
@@ -202,7 +210,7 @@ internal static class CustomJacketOverride
             if (!ApplyChartReferences(entry, record.Config)) return false;
             chartEntries[index] = entry;
             NativeSongDataBridge.ResetChartIdJacketCache(record.SongData);
-            record.SongData._yOA();
+            record.SongData._ccb();
             return true;
         }
         return true;
@@ -240,7 +248,7 @@ internal static class CustomJacketOverride
     {
         internal RuntimeJacket(Material material, Texture2D texture) { Material = material; Texture = texture; }
         internal Material Material { get; }
-        private Texture2D Texture { get; }
+        internal Texture2D Texture { get; }
         internal void Dispose()
         {
             if (Material is not null) UnityEngine.Object.Destroy(Material);

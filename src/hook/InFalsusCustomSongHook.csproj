@@ -59,7 +59,7 @@
     <PackageDownload Include="BepInEx.Unity.IL2CPP" Version="[6.0.0-be.785]" />
     <PackageReference Include="BepInEx.Core" Version="6.0.0-be.785" IncludeAssets="compile" PrivateAssets="all" />
     <PackageReference Include="BepInEx.Unity.Common" Version="6.0.0-be.785" IncludeAssets="compile" PrivateAssets="all" />
-    <PackageReference Include="Il2CppInterop.Runtime" Version="1.5.3" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="Il2CppInterop.Runtime" Version="1.6.0-ci.1191" IncludeAssets="compile" PrivateAssets="all" />
     <Reference Include="BepInEx.Unity.IL2CPP">
       <HintPath>$(NuGetPackageRoot)bepinex.unity.il2cpp\6.0.0-be.785\lib\net6.0\BepInEx.Unity.IL2CPP.dll</HintPath>
       <Private>false</Private>

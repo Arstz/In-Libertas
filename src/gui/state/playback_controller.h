@@ -5,6 +5,7 @@
 #include "core/chart_project.h"
 
 #include <QtCore/QBuffer>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
@@ -83,6 +84,7 @@ private:
     void handleAudioError(const QString& message);
     void handleAudioOutputError(const QString& message);
     void useFallbackClock(const QString& message);
+    void handleAudioOutputsChanged();
     void recoverAudioOutput();
     void changePlaybackRate(int direction);
     void restartClock(qint64 positionMilliseconds);
@@ -102,12 +104,15 @@ private:
     QVector<infalsus::TimingPoint> m_timingPoints;
     QTimer m_clockUpdateTimer;
     QTimer m_audioRecoveryTimer;
+    QElapsedTimer m_audioProgressTimer;
     QMediaDevices m_mediaDevices;
+    QByteArray m_audioOutputId;
     QByteArray m_audioData;
     std::shared_ptr<AudioPlaybackData> m_decodedAudio;
     qint64 m_chartDurationMilliseconds = 0;
     qint64 m_clockAnchorPositionMilliseconds = 0;
     qint64 m_audioStartPositionMilliseconds = 0;
+    qint64 m_lastAudioProcessedMicroseconds = 0;
     qint64 m_positionMilliseconds = 0;
     qreal m_playbackRate = infalsus::gui::kFullPlaybackRate;
     bool m_playbackActive = false;

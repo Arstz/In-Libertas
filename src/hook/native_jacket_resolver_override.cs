@@ -19,8 +19,9 @@ internal static class NativeJacketResolverOverride
     private const int kBridgeApiVersion = 2;
     private static IntPtr _bridgeModule;
     private static bool _installed;
+    private static bool _textureLoaderShared;
     private static readonly object RegistrationGate = new();
-    private static readonly Dictionary<string, RegisteredJacketPair> RegisteredPairs = new(StringComparer.Ordinal);
+    private static readonly Dictionary<(IntPtr Large, IntPtr Small), RegisteredJacketPair> RegisteredPairs = new();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeAsyncOperationHandle
@@ -41,19 +42,20 @@ internal static class NativeJacketResolverOverride
     private delegate int GetBridgeApiVersionDelegate();
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate void RegisterReplacementDelegate(
-        IntPtr largeMarker, IntPtr smallMarker,
+        IntPtr largeKey, IntPtr smallKey,
         ref NativeAsyncOperationHandle largeHandle, ref NativeAsyncOperationHandle smallHandle);
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    private delegate void UnregisterReplacementDelegate(IntPtr largeMarker, IntPtr smallMarker);
+    private delegate void UnregisterReplacementDelegate(IntPtr largeKey, IntPtr smallKey);
 
-    internal static bool ReleaseMaterials(Material large, Material small) {
-        string identity = large.Pointer.ToInt64().ToString("X") + ":" + small.Pointer.ToInt64().ToString("X");
+    internal static bool ReleaseAssets(UnityEngine.Object large, UnityEngine.Object small) {
+        var identity = (large.Pointer, small.Pointer);
         lock (RegistrationGate) {
             if (!RegisteredPairs.TryGetValue(identity, out RegisteredJacketPair pair)) return true;
             try {
                 UnregisterReplacementDelegate unregister = Marshal.GetDelegateForFunctionPointer<UnregisterReplacementDelegate>(
                     NativeLibrary.GetExport(LoadBridge(), "UnregisterJacketReplacement"));
                 unregister(GetNativeObjectPointer(pair.LargeMarker), GetNativeObjectPointer(pair.SmallMarker));
+                unregister(pair.LargeRuntimeKey.Pointer, pair.SmallRuntimeKey.Pointer);
                 pair.ReleaseHandles();
                 RegisteredPairs.Remove(identity);
                 return true;
@@ -69,7 +71,7 @@ internal static class NativeJacketResolverOverride
         try
         {
             int handleSize = Marshal.SizeOf<NativeAsyncOperationHandle>();
-            IntPtr target = NativeMethodLookup.ResolveMaterialLoader(handleSize);
+            IntPtr target = NativeMethodLookup.ResolveJacketLoader<Material>(handleSize);
             IntPtr acquireMethodInfo = NativeMethodLookup.ResolveHandleAcquire(handleSize);
             IntPtr acquireHandle = NativeMethodLookup.GetEntryPoint(acquireMethodInfo);
             IntPtr bridge = LoadBridge();
@@ -82,6 +84,13 @@ internal static class NativeJacketResolverOverride
             if (install(target, acquireHandle, acquireMethodInfo) == 0)
                 throw new InvalidOperationException("The native bridge rejected the reference-pipeline prologue or could not install its trampoline.");
             _installed = true;
+            try {
+                _textureLoaderShared = NativeMethodLookup.ResolveJacketLoader<Texture2D>(handleSize) == target;
+                if (!_textureLoaderShared)
+                    CustomSongMod.Log.Warning("[CustomSong] jacket textures use a different Addressables entry point.");
+            } catch (Exception exception) {
+                CustomSongMod.Log.Warning("[CustomSong] jacket texture lookup failed: " + exception.Message);
+            }
             GetBridgeCallCountDelegate count = Marshal.GetDelegateForFunctionPointer<GetBridgeCallCountDelegate>(
                 NativeLibrary.GetExport(bridge, "GetJacketBuilderBridgeCallCount"));
             CustomSongMod.Log.Msg("[CustomSong] installed native jacket resolver via metadata: AddressablesImpl.LoadAssetAsync<Material>(Object); target=0x" +
@@ -93,44 +102,36 @@ internal static class NativeJacketResolverOverride
         }
     }
 
-    internal static bool TryConfigure(Material largeMaterial, Material smallMaterial,
-        out AssetReferenceT<Material> largeMarker, out AssetReferenceT<Material> smallMarker)
+    internal static bool TryConfigure<T>(T largeAsset, T smallAsset,
+        out AssetReferenceT<T> largeMarker, out AssetReferenceT<T> smallMarker) where T : UnityEngine.Object
     {
         largeMarker = null;
         smallMarker = null;
-        if (!_installed || largeMaterial is null || smallMaterial is null) return false;
+        if (!_installed || largeAsset is null || smallAsset is null ||
+            (typeof(T) == typeof(Texture2D) && !_textureLoaderShared)) return false;
         try
         {
-            string identity = largeMaterial.Pointer.ToInt64().ToString("X") + ":" + smallMaterial.Pointer.ToInt64().ToString("X");
+            var identity = (largeAsset.Pointer, smallAsset.Pointer);
             lock (RegistrationGate)
             {
                 if (!RegisteredPairs.TryGetValue(identity, out RegisteredJacketPair pair))
                 {
-                    object largeHandleRoot = CreateCompletedMaterialHandle(largeMaterial, out NativeAsyncOperationHandle largeHandle);
-                    object smallHandleRoot = CreateCompletedMaterialHandle(smallMaterial, out NativeAsyncOperationHandle smallHandle);
-                    AssetReferenceT<Material> nextLargeMarker = new(Guid.NewGuid().ToString("N"));
-                    AssetReferenceT<Material> nextSmallMarker = new(Guid.NewGuid().ToString("N"));
-
-                    RegisterReplacementDelegate register = Marshal.GetDelegateForFunctionPointer<RegisterReplacementDelegate>(
-                        NativeLibrary.GetExport(LoadBridge(), "RegisterJacketReplacement"));
-                    register(GetNativeObjectPointer(nextLargeMarker), GetNativeObjectPointer(nextSmallMarker), ref largeHandle, ref smallHandle);
-                    pair = new RegisteredJacketPair(nextLargeMarker, nextSmallMarker, largeHandleRoot, smallHandleRoot);
+                    pair = RegisterPair(largeAsset, smallAsset);
                     RegisteredPairs.Add(identity, pair);
-                    CustomSongMod.Log.Msg("[CustomSong] registered native completed-material jacket pair " + RegisteredPairs.Count + ".");
                 }
-                largeMarker = pair.LargeMarker;
-                smallMarker = pair.SmallMarker;
+                largeMarker = (AssetReferenceT<T>)pair.LargeMarker;
+                smallMarker = (AssetReferenceT<T>)pair.SmallMarker;
             }
             return true;
         }
         catch (TargetInvocationException exception) when (exception.InnerException is not null)
         {
-            CustomSongMod.Log.Warning("[CustomSong] native completed-material jacket setup failed: " + exception.InnerException.Message);
+            CustomSongMod.Log.Warning("[CustomSong] native jacket setup failed: " + exception.InnerException.Message);
             return false;
         }
         catch (Exception exception)
         {
-            CustomSongMod.Log.Warning("[CustomSong] native completed-material jacket setup failed: " + exception.Message);
+            CustomSongMod.Log.Warning("[CustomSong] native jacket setup failed: " + exception.Message);
             return false;
         }
     }
@@ -148,6 +149,7 @@ internal static class NativeJacketResolverOverride
         finally
         {
             _installed = false;
+            _textureLoaderShared = false;
             lock (RegistrationGate) {
                 foreach (RegisteredJacketPair pair in RegisteredPairs.Values) pair.ReleaseHandles();
                 RegisteredPairs.Clear();
@@ -157,7 +159,42 @@ internal static class NativeJacketResolverOverride
         }
     }
 
-    private static object CreateCompletedMaterialHandle(Material material, out NativeAsyncOperationHandle nativeHandle)
+    private static RegisteredJacketPair RegisterPair<T>(T large, T small) where T : UnityEngine.Object {
+        AsyncOperationHandle<T> largeRoot = null;
+        AsyncOperationHandle<T> smallRoot = null;
+        try {
+            largeRoot = CreateCompletedHandle(large, out NativeAsyncOperationHandle largeHandle);
+            smallRoot = CreateCompletedHandle(small, out NativeAsyncOperationHandle smallHandle);
+            AssetReferenceT<T> largeMarker = new(Guid.NewGuid().ToString("N"));
+            AssetReferenceT<T> smallMarker = new(Guid.NewGuid().ToString("N"));
+            Il2CppSystem.Object largeKey = largeMarker.RuntimeKey;
+            Il2CppSystem.Object smallKey = smallMarker.RuntimeKey;
+            IntPtr largeMarkerPointer = GetNativeObjectPointer(largeMarker);
+            IntPtr smallMarkerPointer = GetNativeObjectPointer(smallMarker);
+            IntPtr largeKeyPointer = GetNativeObjectPointer(largeKey);
+            IntPtr smallKeyPointer = GetNativeObjectPointer(smallKey);
+            RegisteredJacketPair pair = new(largeMarker, smallMarker, largeKey, smallKey, () => {
+                ReleaseHandle(largeRoot);
+                ReleaseHandle(smallRoot);
+            });
+            RegisterReplacementDelegate register = Marshal.GetDelegateForFunctionPointer<RegisterReplacementDelegate>(
+                NativeLibrary.GetExport(LoadBridge(), "RegisterJacketReplacement"));
+            register(largeMarkerPointer, smallMarkerPointer, ref largeHandle, ref smallHandle);
+            register(largeKeyPointer, smallKeyPointer, ref largeHandle, ref smallHandle);
+            return pair;
+        } catch {
+            ReleaseHandle(largeRoot);
+            ReleaseHandle(smallRoot);
+            throw;
+        }
+    }
+
+    private static void ReleaseHandle<T>(AsyncOperationHandle<T> handle) where T : UnityEngine.Object {
+        if (handle?.IsValid() == true) Addressables.Release(handle);
+    }
+
+    private static AsyncOperationHandle<T> CreateCompletedHandle<T>(T asset, out NativeAsyncOperationHandle nativeHandle)
+        where T : UnityEngine.Object
     {
         object resourceManager = Addressables.ResourceManager
             ?? throw new InvalidOperationException("Addressables.ResourceManager is unavailable.");
@@ -166,18 +203,17 @@ internal static class NativeJacketResolverOverride
         {
             if (candidate.Name == "CreateCompletedOperation" && candidate.IsGenericMethodDefinition && candidate.GetParameters().Length == 2)
             {
-                factory = candidate.MakeGenericMethod(typeof(Material));
+                factory = candidate.MakeGenericMethod(typeof(T));
                 break;
             }
         }
         if (factory is null) throw new MissingMethodException(resourceManager.GetType().FullName, "CreateCompletedOperation<T>(T,string)");
 
-        object boxedHandle = factory.Invoke(resourceManager, new object[] { material, null })
-            ?? throw new InvalidOperationException("CreateCompletedOperation<Material> returned null.");
-        if (boxedHandle is not Il2CppObjectBase native || native.Pointer == IntPtr.Zero)
-            throw new InvalidOperationException("CreateCompletedOperation<Material> did not return an IL2CPP boxed handle.");
-        IntPtr unboxed = IL2CPP.il2cpp_object_unbox(native.Pointer);
-        if (unboxed == IntPtr.Zero) throw new InvalidOperationException("The completed Material handle could not be unboxed.");
+        var boxedHandle = factory.Invoke(resourceManager, new object[] { asset, null }) as AsyncOperationHandle<T>;
+        if (boxedHandle is null || boxedHandle.Pointer == IntPtr.Zero)
+            throw new InvalidOperationException("CreateCompletedOperation did not return an IL2CPP boxed handle.");
+        IntPtr unboxed = IL2CPP.il2cpp_object_unbox(boxedHandle.Pointer);
+        if (unboxed == IntPtr.Zero) throw new InvalidOperationException("The completed jacket handle could not be unboxed.");
 
         nativeHandle = new NativeAsyncOperationHandle
         {
@@ -187,7 +223,7 @@ internal static class NativeJacketResolverOverride
             LocationName = Marshal.ReadIntPtr(unboxed, IntPtr.Size + (sizeof(int) * 2)),
         };
         if (nativeHandle.InternalOperation == IntPtr.Zero)
-            throw new InvalidOperationException("The completed Material handle has no internal operation.");
+            throw new InvalidOperationException("The completed jacket handle has no internal operation.");
         return boxedHandle;
     }
 
@@ -223,35 +259,20 @@ internal static class NativeJacketResolverOverride
         return _bridgeModule;
     }
 
-    private sealed class RegisteredJacketPair
-    {
-        internal RegisteredJacketPair(
-            AssetReferenceT<Material> largeMarker,
-            AssetReferenceT<Material> smallMarker,
-            object largeHandleRoot,
-            object smallHandleRoot)
-        {
+    private sealed class RegisteredJacketPair {
+        internal RegisteredJacketPair(Il2CppObjectBase largeMarker, Il2CppObjectBase smallMarker,
+            Il2CppSystem.Object largeRuntimeKey, Il2CppSystem.Object smallRuntimeKey, Action releaseHandles) {
             LargeMarker = largeMarker;
             SmallMarker = smallMarker;
-            LargeHandleRoot = largeHandleRoot;
-            SmallHandleRoot = smallHandleRoot;
+            LargeRuntimeKey = largeRuntimeKey;
+            SmallRuntimeKey = smallRuntimeKey;
+            ReleaseHandles = releaseHandles;
         }
 
-        internal AssetReferenceT<Material> LargeMarker { get; }
-        internal AssetReferenceT<Material> SmallMarker { get; }
-        // Root the boxed IL2CPP handles while their InternalOp values are
-        // reachable from the native marker map.
-        private object LargeHandleRoot { get; }
-        private object SmallHandleRoot { get; }
-
-        internal void ReleaseHandles() {
-            ReleaseHandle(LargeHandleRoot);
-            ReleaseHandle(SmallHandleRoot);
-        }
-
-        private static void ReleaseHandle(object value) {
-            var handle = value as AsyncOperationHandle<Material>;
-            if (handle?.IsValid() == true) Addressables.Release(handle);
-        }
+        internal Il2CppObjectBase LargeMarker { get; }
+        internal Il2CppObjectBase SmallMarker { get; }
+        internal Il2CppSystem.Object LargeRuntimeKey { get; }
+        internal Il2CppSystem.Object SmallRuntimeKey { get; }
+        internal Action ReleaseHandles { get; }
     }
 }

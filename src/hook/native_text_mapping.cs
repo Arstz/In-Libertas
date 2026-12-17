@@ -8,32 +8,6 @@ using ifapp.Game.Data;
 namespace InFalsusCustomSongHook;
 
 internal static unsafe class NativeTextMapping {
-    internal static void StoreValue(
-        Il2CppSystem.Collections.Generic.List<DynamicStringMapping.TextMappingValues> list,
-        DynamicStringMapping.TextMappingValues values,
-        int? index = null) {
-        IntPtr listClass = IL2CPP.il2cpp_object_get_class(list.Pointer);
-        IntPtr method = IL2CPP.il2cpp_class_get_method_from_name(listClass,
-            index.HasValue ? "set_Item" : "Add", index.HasValue ? 2 : 1);
-        if (method == IntPtr.Zero) throw new MissingMethodException("The native text list writer is unavailable.");
-        uint parameter = index.HasValue ? 1u : 0u;
-        IntPtr valueClass = IL2CPP.il2cpp_class_from_type(IL2CPP.il2cpp_method_get_param(method, parameter));
-        uint alignment = 0;
-        if (!IL2CPP.il2cpp_class_is_valuetype(valueClass)
-            || IL2CPP.il2cpp_class_value_size(valueClass, ref alignment) != 5 * IntPtr.Size
-            || IL2CPP.il2cpp_object_get_class(values.Pointer) != valueClass)
-            throw new InvalidOperationException("The native text list value layout is incompatible.");
-        int position = index.GetValueOrDefault();
-        void** arguments = stackalloc void*[2];
-        arguments[0] = &position;
-        arguments[parameter] = (void*)IL2CPP.il2cpp_object_unbox(values.Pointer);
-        IntPtr exception = IntPtr.Zero;
-        IL2CPP.il2cpp_runtime_invoke(method, list.Pointer, arguments, ref exception);
-        Il2CppException.RaiseExceptionIfNecessary(exception);
-        GC.KeepAlive(values);
-        GC.KeepAlive(list);
-    }
-
     internal static void Set<T>(Il2CppObjectBase mapping, T id, Il2CppObjectBase values) {
         ushort key = id switch {
             ifapp.Game.Data.SongId song => song.Value,

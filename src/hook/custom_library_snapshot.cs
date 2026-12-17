@@ -23,7 +23,7 @@ internal sealed class CustomLibrarySnapshot {
     internal PackData Packs { get; }
     internal DynamicStringMapping Strings { get; }
     private readonly Il2CppReferenceArray<SongInfo> m_songs;
-    private readonly Il2CppReferenceArray<PackInfo> m_packs;
+    internal Il2CppReferenceArray<PackInfo> PackInfos { get; }
     private readonly Il2CppReferenceArray<SongJacketEntry> m_songJackets;
     private readonly Il2CppReferenceArray<SongDataChartJacketEntry> m_chartJackets;
     private readonly Action[] m_restoreText;
@@ -33,7 +33,7 @@ internal sealed class CustomLibrarySnapshot {
         Packs = packs;
         Strings = strings;
         m_songs = songs.allSongInfo;
-        m_packs = packs.PackInfo;
+        PackInfos = packs.PackInfo;
         m_songJackets = songs.songIdJacketMaterials;
         m_chartJackets = songs.chartIdJacketMaterials;
         m_restoreText = new[] {
@@ -44,12 +44,12 @@ internal sealed class CustomLibrarySnapshot {
 
     internal void Restore() {
         Songs.allSongInfo = m_songs;
-        Packs.PackInfo = m_packs;
+        Packs.PackInfo = PackInfos;
         Songs.songIdJacketMaterials = m_songJackets;
         Songs.chartIdJacketMaterials = m_chartJackets;
         foreach (Action restore in m_restoreText) restore();
-        Songs._Efb = null;
-        Songs._Ffb = null;
+        Songs._Ipb = null;
+        Songs._Jpb = null;
         NativeSongDataBridge.ResetSongIdJacketCache(Songs);
         NativeSongDataBridge.ResetChartIdJacketCache(Songs);
     }
@@ -57,7 +57,7 @@ internal sealed class CustomLibrarySnapshot {
     internal void Rebuild() {
         Strings.OnAfterDeserialize();
         Songs.OnAfterDeserialize();
-        Songs._yOA();
+        Songs._ccb();
         Packs.OnAfterDeserialize();
     }
 
@@ -77,7 +77,7 @@ internal sealed class CustomLibrarySnapshot {
             mapping.IdValues.Clear();
             foreach (DynamicStringMapping.TextMappingValues value in values) {
 #if BEPINEX
-                NativeTextMapping.StoreValue(mapping.IdValues, value);
+                NativeValueList.Store(mapping.IdValues, value);
 #else
                 mapping.IdValues.Add(value);
 #endif

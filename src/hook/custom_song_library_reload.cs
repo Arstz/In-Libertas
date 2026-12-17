@@ -22,7 +22,6 @@ namespace InFalsusCustomSongHook;
 internal static partial class CustomSongInstaller {
     private static CustomLibrarySnapshot _baseline;
     private static bool _reloading;
-    private static readonly Dictionary<IntPtr, Action> CollectionAssets = new();
 
     internal static void ReloadLibrary(CustomSongConfig config, Func<bool> contentsCurrent) {
         lock (Gate) {
@@ -75,7 +74,7 @@ internal static partial class CustomSongInstaller {
                     _baseline.Rebuild();
                 }
                 ResetCollectionAssets();
-                CollectionAssets.Clear();
+                CustomPackJacketOverride.Dispose();
                 _baseline = null;
                 _complete = false;
             } finally {
@@ -92,58 +91,20 @@ internal static partial class CustomSongInstaller {
         LibraryTemplateKeys.Clear();
         ActiveConfig = null;
         _libraryInstalled = false;
-        _collectionAssetProbeComplete = false;
-        _collectionAssetProbeFrames = 0;
-    }
-
-    private static void CaptureCollectionAssets(PackSelectSceneAssets assets) {
-        if (CollectionAssets.ContainsKey(assets.Pointer)) return;
-        var styles = assets.packToAssets;
-        List<Action> restorations = new();
-        for (int index = 0; index < styles.Length; index++) {
-            var style = styles[index];
-            if (style is null) continue;
-            int position = index;
-            var large = new[] { style.PackSelectLargeNonCompleted, style.PackSelectLargeNonCompletedHover,
-                style.PackSelectLargeCompleted, style.PackSelectLargeCompletedHover };
-            var small = new[] { style.PackSelectNonCompleted, style.PackSelectNonCompletedHover,
-                style.PackSelectCompleted, style.PackSelectCompletedHover };
-            var song = new[] { style.SongSelectLargeNonCompleted, style.SongSelectLargeNonCompletedHover,
-                style.SongSelectLargeCompleted, style.SongSelectLargeCompletedHover };
-            restorations.Add(() => {
-                style.PackSelectLargeNonCompleted = large[0];
-                style.PackSelectLargeNonCompletedHover = large[1];
-                style.PackSelectLargeCompleted = large[2];
-                style.PackSelectLargeCompletedHover = large[3];
-                style.PackSelectNonCompleted = small[0];
-                style.PackSelectNonCompletedHover = small[1];
-                style.PackSelectCompleted = small[2];
-                style.PackSelectCompletedHover = small[3];
-                style.SongSelectLargeNonCompleted = song[0];
-                style.SongSelectLargeNonCompletedHover = song[1];
-                style.SongSelectLargeCompleted = song[2];
-                style.SongSelectLargeCompletedHover = song[3];
-                styles[position] = style;
-            });
-        }
-        CollectionAssets.Add(assets.Pointer, () => {
-            if (assets == null) return;
-            foreach (Action restore in restorations) restore();
-            assets.packToAssets = styles;
-        });
-    }
-
-    private static void ResetCollectionAssets() {
-        foreach (Action restore in CollectionAssets.Values) restore();
-        _collectionAssetProbeComplete = false;
+        _libraryChartDifficulties = new();
+        _collections = new();
+        _arcadePacks = null;
+        _arcadePacksActive = false;
     }
 
     private sealed class LibraryState {
         private readonly CustomSongConfig m_config = ActiveConfig;
         private readonly bool m_installed = _libraryInstalled;
         private readonly bool m_complete = _complete;
-        private readonly int m_packCount = _stockPackCount;
-        private readonly int[] m_styles = _collectionStylePackIds;
+        private readonly Dictionary<ushort, byte> m_chartDifficulties = _libraryChartDifficulties;
+        private readonly List<LibraryCollection> m_collections = _collections;
+        private readonly Il2CppReferenceArray<PackInfo> m_arcadePacks = _arcadePacks;
+        private readonly bool m_arcadePacksActive = _arcadePacksActive;
         private readonly Dictionary<string, CustomSongConfig> m_charts = new(LibrarySongsByChartKey, StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CustomSongConfig> m_songs = new(LibrarySongsByBaseName, StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, SongId> m_ids = new(LibrarySongIdsByChartKey, StringComparer.OrdinalIgnoreCase);
@@ -159,8 +120,10 @@ internal static partial class CustomSongInstaller {
             ActiveConfig = m_config;
             _libraryInstalled = m_installed;
             _complete = m_complete;
-            _stockPackCount = m_packCount;
-            _collectionStylePackIds = m_styles;
+            _libraryChartDifficulties = m_chartDifficulties;
+            _collections = m_collections;
+            _arcadePacks = m_arcadePacks;
+            _arcadePacksActive = m_arcadePacksActive;
         }
 
         private static void Copy<T>(Dictionary<string, T> source, Dictionary<string, T> target) {

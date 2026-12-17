@@ -12,6 +12,7 @@ namespace {
 
 constexpr int kClockUpdateIntervalMilliseconds = 4;
 constexpr int kAudioRecoveryIntervalMilliseconds = 1000;
+constexpr int kAudioStallTimeoutMilliseconds = 250;
 constexpr int kOutputBufferMicroseconds = 30000;
 constexpr int kDefaultSampleRate = 48000;
 constexpr int kDefaultChannelCount = 2;
@@ -22,7 +23,9 @@ using infalsus::gui::kPlaybackRates;
 
 PlaybackController::PlaybackController(QObject* parent)
     : QObject(parent) {
-    m_audioFormat = QMediaDevices::defaultAudioOutput().preferredFormat();
+    const QAudioDevice output = QMediaDevices::defaultAudioOutput();
+    m_audioOutputId = output.id();
+    m_audioFormat = output.preferredFormat();
     if (!m_audioFormat.isValid()) {
         m_audioFormat.setSampleRate(kDefaultSampleRate);
         m_audioFormat.setChannelCount(kDefaultChannelCount);
@@ -34,7 +37,7 @@ PlaybackController::PlaybackController(QObject* parent)
 
     connect(&m_clockUpdateTimer, &QTimer::timeout, this, &PlaybackController::updateClock);
     connect(&m_audioRecoveryTimer, &QTimer::timeout, this, &PlaybackController::recoverAudioOutput);
-    connect(&m_mediaDevices, &QMediaDevices::audioOutputsChanged, this, &PlaybackController::recoverAudioOutput);
+    connect(&m_mediaDevices, &QMediaDevices::audioOutputsChanged, this, &PlaybackController::handleAudioOutputsChanged);
 }
 
 PlaybackController::~PlaybackController() {
@@ -271,6 +274,7 @@ void PlaybackController::togglePlayback() {
         restartClock(m_positionMilliseconds);
     } else if (m_audioSink) {
         m_audioSink->resume();
+        m_audioProgressTimer.start();
         m_clockUpdateTimer.start();
     } else {
         if (m_usingFallbackClock) {
@@ -298,14 +302,22 @@ void PlaybackController::updateClock() {
         stopClock();
         return;
     }
-    if (m_audioSink && m_audioSink->error() != QAudio::NoError && m_audioSink->error() != QAudio::UnderrunError) {
-        handleAudioOutputError(QStringLiteral("Audio output failed (%1).").arg(static_cast<int>(m_audioSink->error())));
-        return;
+    bool audioFinished = false;
+    if (m_audioSink) {
+        const auto error = m_audioSink->error();
+        const auto state = m_audioSink->state();
+        if (error != QAudio::NoError && error != QAudio::UnderrunError) {
+            handleAudioOutputError(QStringLiteral("Audio output failed (%1).").arg(static_cast<int>(error)));
+            return;
+        }
+        if (state == QAudio::StoppedState) {
+            handleAudioOutputError(QStringLiteral("Audio output stopped unexpectedly."));
+            return;
+        }
+        audioFinished = state == QAudio::IdleState && m_audioStream->atEnd();
     }
 
     const qint64 updatedPosition = clockPosition();
-    const bool audioFinished = m_audioSink && m_audioStream->atEnd() && m_audioSink->state() == QAudio::IdleState;
-
     if ((!m_audioSink && updatedPosition >= m_chartDurationMilliseconds) || audioFinished) {
         m_playbackActive = false;
         m_audioRecoveryTimer.stop();
@@ -314,6 +326,18 @@ void PlaybackController::updateClock() {
         publishPosition(m_chartDurationMilliseconds);
         emit playbackChanged(false);
         return;
+    }
+    if (m_audioSink) {
+        const qint64 processedMicroseconds = m_audioSink->processedUSecs();
+        const bool waitingForDecodedAudio = !m_audioStream->atEnd() && m_audioStream->bytesAvailable() == 0
+            && m_audioSink->bytesFree() >= m_audioSink->bufferSize();
+        if (processedMicroseconds != m_lastAudioProcessedMicroseconds || waitingForDecodedAudio) {
+            m_lastAudioProcessedMicroseconds = processedMicroseconds;
+            m_audioProgressTimer.restart();
+        } else if (m_audioProgressTimer.hasExpired(kAudioStallTimeoutMilliseconds)) {
+            handleAudioOutputError(QStringLiteral("Audio output stopped advancing."));
+            return;
+        }
     }
     publishPosition(updatedPosition);
 }
@@ -443,6 +467,7 @@ void PlaybackController::startAudioPlayback() {
         return;
     }
     const QAudioDevice output = QMediaDevices::defaultAudioOutput();
+    m_audioOutputId = output.id();
     if (output.isNull()) {
         handleAudioOutputError(QStringLiteral("No audio output device is available."));
         return;
@@ -454,9 +479,15 @@ void PlaybackController::startAudioPlayback() {
         handleAudioOutputError(QStringLiteral("Could not start audio output (%1).").arg(static_cast<int>(m_audioSink->error())));
         return;
     }
+    if (m_audioSink->state() == QAudio::StoppedState) {
+        handleAudioOutputError(QStringLiteral("Audio output did not start."));
+        return;
+    }
     const bool recovered = m_usingFallbackClock;
     m_usingFallbackClock = false;
     m_audioRecoveryTimer.stop();
+    m_lastAudioProcessedMicroseconds = m_audioSink->processedUSecs();
+    m_audioProgressTimer.start();
     m_clockUpdateTimer.start();
     if (recovered) {
         emit audioOutputRecovered();
@@ -493,6 +524,15 @@ void PlaybackController::useFallbackClock(const QString& message) {
     if (!message.isEmpty()) {
         emit audioError(message);
     }
+}
+
+void PlaybackController::handleAudioOutputsChanged() {
+    const QByteArray outputId = QMediaDevices::defaultAudioOutput().id();
+    if (outputId == m_audioOutputId && !m_audioRecoveryTimer.isActive()) {
+        return;
+    }
+    m_audioOutputId = outputId;
+    recoverAudioOutput();
 }
 
 void PlaybackController::recoverAudioOutput() {

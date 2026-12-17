@@ -1,3 +1,6 @@
+#if BEPINEX
+extern alias GameDataInterop;
+#endif
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -11,8 +14,10 @@ using Il2Cpp_b;
 #endif
 #if BEPINEX
 using ifapp.Game.Data;
+using Selection = GameDataInterop::_l;
 #else
 using Il2Cppifapp.Game.Data;
+using Selection = Il2Cpp_l;
 #endif
 #if BEPINEX
 using Str;
@@ -25,13 +30,54 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 namespace InFalsusCustomSongHook;
 
 internal static class NativeMethodLookup {
+    internal static IntPtr ResolveChartEligibility(out int songIdOffset) {
+        IntPtr owner = Il2CppClassPointerStore<Selection._qI>.NativeClassPtr;
+        IntPtr songClass = Il2CppClassPointerStore<SongInfo>.NativeClassPtr;
+        IntPtr idClass = Il2CppClassPointerStore<SongId>.NativeClassPtr;
+        IntPtr method = IL2CPP.il2cpp_class_get_method_from_name(owner, nameof(Selection._qI._Wbb), 4);
+        if (method == IntPtr.Zero || IL2CPP.il2cpp_method_get_class(method) != owner)
+            throw new MissingMethodException("The native chart eligibility method is unavailable.");
+
+        IntPtr[] parameterClasses = {
+            Il2CppClassPointerStore<DataAccess>.NativeClassPtr, songClass,
+            Il2CppClassPointerStore<ChartDifficultyFlag>.NativeClassPtr,
+            Il2CppClassPointerStore<Selection._PI>.NativeClassPtr,
+        };
+        for (int index = 0; index < parameterClasses.Length; index++) {
+            IntPtr type = IL2CPP.il2cpp_method_get_param(method, (uint)index);
+            if (type == IntPtr.Zero || IL2CPP.il2cpp_type_is_byref(type) != (index == 1) ||
+                IL2CPP.il2cpp_class_from_type(type) != parameterClasses[index])
+                throw new InvalidOperationException("The native chart eligibility signature is incompatible.");
+        }
+        IntPtr resultType = IL2CPP.il2cpp_method_get_return_type(method);
+        if (IL2CPP.il2cpp_type_is_byref(resultType) ||
+            IL2CPP.il2cpp_class_from_type(resultType) != Il2CppClassPointerStore<Selection._ei>.NativeClassPtr)
+            throw new InvalidOperationException("The native chart eligibility return type is incompatible.");
+
+        IntPtr idField = IL2CPP.GetIl2CppField(songClass, nameof(SongInfo.Id));
+        IntPtr valueField = IL2CPP.GetIl2CppField(idClass, nameof(SongId.Value));
+        uint alignment = 0;
+        if (idField == IntPtr.Zero || valueField == IntPtr.Zero ||
+            !IL2CPP.il2cpp_class_is_valuetype(songClass) || !IL2CPP.il2cpp_class_is_valuetype(idClass) ||
+            IL2CPP.il2cpp_class_from_type(IL2CPP.il2cpp_field_get_type(idField)) != idClass ||
+            IL2CPP.il2cpp_class_value_size(idClass, ref alignment) != sizeof(ushort) ||
+            IL2CPP.il2cpp_field_get_offset(valueField) != (uint)(2 * IntPtr.Size))
+            throw new InvalidOperationException("The native song ID layout is incompatible.");
+
+        songIdOffset = checked((int)IL2CPP.il2cpp_field_get_offset(idField)) - 2 * IntPtr.Size;
+        int songSize = IL2CPP.il2cpp_class_value_size(songClass, ref alignment);
+        if (songIdOffset < 0 || songIdOffset > songSize - sizeof(ushort))
+            throw new InvalidOperationException("The native song ID offset is incompatible.");
+        return GetEntryPoint(method);
+    }
+
     internal static IntPtr ResolveChartStateConstructor(out int recordFieldOffset, out int coordinateFieldOffset) {
-        IntPtr owner = Il2CppClassPointerStore<_T>.NativeClassPtr;
+        IntPtr owner = Il2CppClassPointerStore<_R>.NativeClassPtr;
         IntPtr methodInfo = IL2CPP.il2cpp_class_get_method_from_name(owner, ".ctor", 0);
         if (methodInfo == IntPtr.Zero || IL2CPP.il2cpp_method_get_class(methodInfo) != owner)
             throw new MissingMethodException("The native chart state constructor is unavailable.");
-        recordFieldOffset = RequireMemoryFieldOffset(owner, nameof(_T._zC));
-        coordinateFieldOffset = RequireMemoryFieldOffset(owner, nameof(_T._Bd));
+        recordFieldOffset = RequireMemoryFieldOffset(owner, nameof(_R._uC));
+        coordinateFieldOffset = RequireMemoryFieldOffset(owner, nameof(_R._WC));
         return GetEntryPoint(methodInfo);
     }
 
@@ -53,12 +99,12 @@ internal static class NativeMethodLookup {
         IntPtr owner = Il2CppClassPointerStore<DynamicStringMapping.TextMappingValues>.NativeClassPtr;
         IntPtr localization = Il2CppClassPointerStore<Strings.Localization>.NativeClassPtr;
         IntPtr methodInfo = IL2CPP.il2cpp_class_get_method_from_name(owner,
-            nameof(DynamicStringMapping.TextMappingValues._WLA), 1);
+            nameof(DynamicStringMapping.TextMappingValues._NYA), 1);
         RequireSignature(methodInfo, owner, RequireClass("mscorlib.dll", "System", "String"), localization);
         return GetEntryPoint(methodInfo);
     }
 
-    internal static IntPtr ResolveMaterialLoader(int expectedHandleSize) {
+    internal static IntPtr ResolveJacketLoader<T>(int expectedHandleSize) where T : UnityEngine.Object {
         IntPtr owner = RequireClass("Unity.Addressables.dll", "UnityEngine.AddressableAssets", "AddressablesImpl");
         IntPtr objectClass = RequireClass("mscorlib.dll", "System", "Object");
         IntPtr definition = FindUniqueInstanceMethod(owner, "LoadAssetAsync", true, objectClass);
@@ -66,12 +112,12 @@ internal static class NativeMethodLookup {
 
         if (reflectedDefinition.GetGenericArguments().Length != 1)
             throw new InvalidOperationException("AddressablesImpl.LoadAssetAsync must have exactly one type parameter.");
-        var arguments = new Il2CppReferenceArray<Il2CppSystem.Type>(new[] { Il2CppType.Of<Material>() });
+        var arguments = new Il2CppReferenceArray<Il2CppSystem.Type>(new[] { Il2CppType.Of<T>() });
         var closedMethod = reflectedDefinition.MakeGenericMethod(arguments);
         if (closedMethod.ContainsGenericParameters || closedMethod.IsStatic)
-            throw new InvalidOperationException("AddressablesImpl.LoadAssetAsync<Material> is not a closed instance method.");
+            throw new InvalidOperationException("AddressablesImpl.LoadAssetAsync must be a closed instance method.");
         IntPtr methodInfo = IL2CPP.il2cpp_method_get_from_reflection(closedMethod.Pointer);
-        IntPtr handleClass = Il2CppClassPointerStore<AsyncOperationHandle<Material>>.NativeClassPtr;
+        IntPtr handleClass = Il2CppClassPointerStore<AsyncOperationHandle<T>>.NativeClassPtr;
         RequireHandleLayout(handleClass, expectedHandleSize);
         RequireSignature(methodInfo, owner, handleClass, objectClass);
 

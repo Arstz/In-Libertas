@@ -10,9 +10,13 @@ using System.Runtime.InteropServices;
 using HarmonyLib;
 using Il2CppInterop.Runtime;
 #if BEPINEX
-using _J;
+using AudioController = _k._dh;
+using AudioFactory = _k._Zg;
+using AudioChannelFactory = _k._jG;
 #else
-using Il2Cpp_J;
+using AudioController = Il2Cpp_k._dh;
+using AudioFactory = Il2Cpp_k._Zg;
+using AudioChannelFactory = Il2Cpp_k._jG;
 #endif
 #if BEPINEX
 using FMOD;
@@ -22,7 +26,7 @@ using Il2CppFMOD;
 
 namespace InFalsusCustomSongHook;
 
-[HarmonyPatch(typeof(_zf), nameof(_zf._RFA))]
+[HarmonyPatch(typeof(AudioFactory), nameof(AudioFactory._IsA))]
 internal static class CustomSongAudioOverride {
     private const int kExternalStreamMode = 167772296;
     private const int kCreateSoundInfoSize = 224;
@@ -54,7 +58,7 @@ internal static class CustomSongAudioOverride {
     private static SoundReleaseDelegate m_releaseSound;
 
     [HarmonyPrefix]
-    private static void Prefix(ref string __0, ref Il2CppSystem.Action<_Cg> __2, ref bool __3, bool __6) {
+    private static void Prefix(ref string __0, ref Il2CppSystem.Action<AudioController> __2, ref bool __3, bool __6) {
         RouteState route = new();
         CustomSongConfig config = CustomSongInstaller.FindActiveSongByBaseName(__0);
         bool isSelection = __3 && __6;
@@ -80,8 +84,8 @@ internal static class CustomSongAudioOverride {
         route.IsSelection = isSelection;
         if (isSelection) {
             route.SelectorCallback = __2;
-            route.FactoryCallback = DelegateSupport.ConvertDelegate<Il2CppSystem.Action<_Cg>>(
-                new Action<_Cg>(controller => {
+            route.FactoryCallback = DelegateSupport.ConvertDelegate<Il2CppSystem.Action<AudioController>>(
+                new Action<AudioController>(controller => {
                     lock (m_gate) route.NativeReady = true;
                 }));
             __2 = route.FactoryCallback;
@@ -91,7 +95,7 @@ internal static class CustomSongAudioOverride {
     }
 
     [HarmonyPostfix]
-    private static void Postfix(_Cg __result) {
+    private static void Postfix(AudioController __result) {
         if (m_routes is null || m_routes.Count == 0) return;
 
         RouteState route = m_routes.Pop();
@@ -148,7 +152,7 @@ internal static class CustomSongAudioOverride {
     }
 
     private static void OpenPreview(PendingController pending) {
-        _Cg controller = pending.Controller;
+        AudioController controller = pending.Controller;
         IntPtr templateSound = GetNativeSound(controller);
         if (IsRetired(controller) || templateSound == IntPtr.Zero) return;
 
@@ -159,7 +163,7 @@ internal static class CustomSongAudioOverride {
     }
 
     private static bool AdvancePreview(PendingController pending) {
-        _Cg controller = pending.Controller;
+        AudioController controller = pending.Controller;
         if (pending.Elapsed.ElapsedMilliseconds >= kPreviewTimeoutMilliseconds)
             throw new TimeoutException("external audio preview did not become ready");
         if (pending.Sound is null) OpenPreview(pending);
@@ -189,7 +193,7 @@ internal static class CustomSongAudioOverride {
     }
 
     private static void ReplaceGameplaySound(PendingController pending) {
-        _Cg controller = pending.Controller;
+        AudioController controller = pending.Controller;
         OwnedSound sound = OpenSound(controller, pending.Route, GetNativeSound(controller), false);
         IntPtr originalChannel = GetNativeChannel(controller);
 
@@ -197,7 +201,7 @@ internal static class CustomSongAudioOverride {
         ReplaceChannel(controller, sound, originalChannel);
     }
 
-    private static OwnedSound OpenSound(_Cg controller, RouteState route, IntPtr templateSound, bool nonblocking) {
+    private static OwnedSound OpenSound(AudioController controller, RouteState route, IntPtr templateSound, bool nonblocking) {
         GameAudioSystem system = GetSystem(templateSound);
         CREATESOUNDEXINFO info = default;
         MODE mode = (MODE)kExternalStreamMode;
@@ -215,13 +219,13 @@ internal static class CustomSongAudioOverride {
         return ownedSound;
     }
 
-    private static IntPtr ReplaceChannel(_Cg controller, OwnedSound sound, IntPtr originalChannel) {
+    private static IntPtr ReplaceChannel(AudioController controller, OwnedSound sound, IntPtr originalChannel) {
         Sound externalSound = new() { handle = sound.Handle };
-        _IF._jF category = (_IF._jF)Marshal.ReadInt32(IntPtr.Add(controller.Pointer, kNativeChannelCategoryOffset));
+        AudioChannelFactory._JG category = (AudioChannelFactory._JG)Marshal.ReadInt32(IntPtr.Add(controller.Pointer, kNativeChannelCategoryOffset));
         IntPtr userData = Marshal.ReadIntPtr(IntPtr.Add(controller.Pointer, kNativeChannelUserDataOffset));
         bool paused = Marshal.ReadByte(IntPtr.Add(controller.Pointer, kNativePausedOffset)) != 0;
 
-        Channel replacementChannel = _IF._oGA(category, externalSound, paused, kInitialChannelVolume, userData);
+        Channel replacementChannel = AudioChannelFactory._ftA(category, externalSound, paused, kInitialChannelVolume, userData);
         if (replacementChannel.handle == IntPtr.Zero)
             throw new InvalidOperationException("game audio factory returned a null channel");
 
@@ -235,7 +239,7 @@ internal static class CustomSongAudioOverride {
         return replacementChannel.handle;
     }
 
-    private static void ConfigurePreview(_Cg controller, IntPtr channel) {
+    private static void ConfigurePreview(AudioController controller, IntPtr channel) {
         Channel previewChannel = new() { handle = channel };
         bool fade = Marshal.ReadByte(IntPtr.Add(controller.Pointer, kNativePreviewFadeOffset)) != 0;
         bool skipSeek = Marshal.ReadByte(IntPtr.Add(controller.Pointer, kNativeSkipPreviewSeekOffset)) != 0;
@@ -244,8 +248,8 @@ internal static class CustomSongAudioOverride {
         double endSeconds = BitConverter.Int64BitsToDouble(
             Marshal.ReadInt64(IntPtr.Add(controller.Pointer, kNativePreviewEndOffset)));
 
-        _IF._RGA(previewChannel, startSeconds, endSeconds, fade);
-        if (!skipSeek) _IF._sGA(previewChannel, startSeconds);
+        AudioChannelFactory._ItA(previewChannel, startSeconds, endSeconds, fade);
+        if (!skipSeek) AudioChannelFactory._jtA(previewChannel, startSeconds);
     }
 
     private static bool IsSoundReady(IntPtr sound) {
@@ -258,13 +262,13 @@ internal static class CustomSongAudioOverride {
         return state == OPENSTATE.READY || state == OPENSTATE.PLAYING;
     }
 
-    private static bool IsRetired(_Cg controller) {
+    private static bool IsRetired(AudioController controller) {
         return controller is null || controller.Pointer == IntPtr.Zero
             || Marshal.ReadByte(IntPtr.Add(controller.Pointer, kNativeDisposedOffset)) != 0
             || Marshal.ReadByte(IntPtr.Add(controller.Pointer, kNativeDisposingOffset)) != 0;
     }
 
-    private static void RetireController(_Cg controller) {
+    private static void RetireController(AudioController controller) {
         if (!IsRetired(controller)) controller.Dispose();
     }
 
@@ -336,19 +340,19 @@ internal static class CustomSongAudioOverride {
         if (status != 0) throw new InvalidOperationException($"FMOD {operation} returned {status}");
     }
 
-    private static IntPtr GetNativeSound(_Cg controller) {
+    private static IntPtr GetNativeSound(AudioController controller) {
         return Marshal.ReadIntPtr(IntPtr.Add(controller.Pointer, kNativeSoundOffset));
     }
 
-    private static IntPtr GetNativeChannel(_Cg controller) {
+    private static IntPtr GetNativeChannel(AudioController controller) {
         return Marshal.ReadIntPtr(IntPtr.Add(controller.Pointer, kNativeChannelOffset));
     }
 
-    private static void SetNativeSound(_Cg controller, IntPtr sound) {
+    private static void SetNativeSound(AudioController controller, IntPtr sound) {
         Marshal.WriteIntPtr(IntPtr.Add(controller.Pointer, kNativeSoundOffset), sound);
     }
 
-    private static void SetNativeChannel(_Cg controller, IntPtr channel) {
+    private static void SetNativeChannel(AudioController controller, IntPtr channel) {
         Marshal.WriteIntPtr(IntPtr.Add(controller.Pointer, kNativeChannelOffset), channel);
     }
 
@@ -397,12 +401,12 @@ internal static class CustomSongAudioOverride {
     private delegate int SoundReleaseDelegate(IntPtr sound);
 
     private sealed class PendingController {
-        internal PendingController(_Cg controller, RouteState route) {
+        internal PendingController(AudioController controller, RouteState route) {
             Controller = controller;
             Route = route;
         }
 
-        internal _Cg Controller { get; }
+        internal AudioController Controller { get; }
         internal RouteState Route { get; }
         internal Stopwatch Elapsed { get; } = Stopwatch.StartNew();
         internal OwnedSound Sound { get; set; }
@@ -411,13 +415,13 @@ internal static class CustomSongAudioOverride {
     }
 
     private sealed class OwnedSound {
-        internal OwnedSound(_Cg controller, RouteState route, IntPtr handle) {
+        internal OwnedSound(AudioController controller, RouteState route, IntPtr handle) {
             Controller = controller;
             Route = route;
             Handle = handle;
         }
 
-        internal _Cg Controller { get; }
+        internal AudioController Controller { get; }
         internal RouteState Route { get; }
         internal IntPtr Handle { get; }
         internal IntPtr Channel { get; set; }
@@ -425,8 +429,8 @@ internal static class CustomSongAudioOverride {
 
     private sealed class RouteState {
         internal CustomSongConfig Config;
-        internal Il2CppSystem.Action<_Cg> SelectorCallback;
-        internal Il2CppSystem.Action<_Cg> FactoryCallback;
+        internal Il2CppSystem.Action<AudioController> SelectorCallback;
+        internal Il2CppSystem.Action<AudioController> FactoryCallback;
         internal long Generation;
         internal bool IsSelection;
         internal bool NativeReady;

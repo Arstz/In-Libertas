@@ -22,7 +22,7 @@ internal sealed class HookLogger {
 }
 
 internal static class CustomSongRuntime {
-    internal const string Version = "0.2.0";
+    internal const string Version = "0.3.0";
     internal static HookLogger Log { get; private set; }
     internal static string GameRoot { get; private set; }
     private static HarmonyLib.Harmony m_harmony;
@@ -48,22 +48,20 @@ internal static class CustomSongRuntime {
 
     private static void InstallHooks() {
         m_harmony.PatchAll(Assembly.GetExecutingAssembly());
+        CustomChartEligibilityOverride.Install();
         CustomSongTitleLocalizationPatch.Install();
         ChartEventBufferPatch.Install();
         NativeJacketResolverOverride.Install();
-        ChartEndDiagnostics.Install(m_harmony);
         m_hooksInstalled = true;
     }
 
     internal static void Update() {
         if (!m_hooksInstalled) InstallHooks();
-        ChartEndDiagnostics.Tick();
         if (!CustomSongInstaller.IsComplete) CustomSongInstaller.ProbeForReadyData();
         if (m_importer is not null && CustomSongInstaller.ActiveConfig?.IsLibrary == true) {
             m_importer.RecyclePending();
             m_importer = null;
         }
-        CustomSongInstaller.Tick();
         CustomJacketOverride.Tick();
         CustomSongAudioOverride.Tick();
     }
@@ -104,12 +102,11 @@ internal static class CustomSongRuntime {
         m_watcher = null;
         m_harmony?.UnpatchSelf();
         m_hooksInstalled = false;
-        ChartEndDiagnostics.Reset();
+        CustomChartEligibilityOverride.Dispose();
         CustomSongAudioOverride.Dispose();
         CustomSongInstaller.RestoreLibrary();
         ChartEventBufferPatch.Dispose();
         CustomSongTitleLocalizationPatch.Dispose();
-        CustomPackJacketOverride.Dispose();
         CustomJacketOverride.Dispose();
         CustomChartOverride.Reset();
         NativeRuntimeOverrideBridge.Dispose();

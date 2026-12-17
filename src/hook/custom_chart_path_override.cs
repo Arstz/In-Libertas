@@ -1,23 +1,18 @@
 using System;
 using HarmonyLib;
 #if BEPINEX
-using _k;
+using _K;
 #else
-using Il2Cpp_k;
+using Il2Cpp_K;
 #endif
 
 namespace InFalsusCustomSongHook;
 
 /// <summary>
-/// The streaming mount snapshots its logical-path list into _BG._txA during
-/// startup.  A SongChartInfo added later therefore cannot resolve a new key
-/// by merely appending a StreamingAssetsMapping entry.  Redirect the one
-/// custom logical key at that cache boundary to the template key which was
-/// present when the mount was built.  The caller retains the original custom
-/// key and supplies it to _S._Gab, where CustomChartOverride replaces the
-/// source bytes with the external ICP1 payload.
+/// The streaming mount snapshots its logical-path list during startup.
+/// The parser receives the original logical key independently of that lookup.
 /// </summary>
-[HarmonyPatch(typeof(_BG), nameof(_BG._DJA))]
+[HarmonyPatch(typeof(_FH), nameof(_FH._IwA))]
 internal static class CustomChartPathOverride
 {
     private static bool _reported;
