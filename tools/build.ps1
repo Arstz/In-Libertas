@@ -27,14 +27,8 @@ $nativeBridgePdb = Join-Path $nativeBridgeBuildDirectory 'native_jacket_resolver
 $nativeBridgeLinkPdb = Join-Path $nativeBridgeBuildDirectory 'InFalsusNativeJacketResolverBridge.pdb'
 $nativeBridgeImportLibrary = Join-Path $nativeBridgeBuildDirectory 'InFalsusNativeJacketResolverBridge.lib'
 $nativeBridgeOutput = Join-Path $nativeBridgeBuildDirectory 'InFalsusNativeJacketResolverBridge.dll'
-$vcpkgRoot = 'C:\vcpkg\vcpkg'
-$toolchainFile = Join-Path $vcpkgRoot 'scripts\buildsystems\vcpkg.cmake'
 $vswherePath = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
 $cmakePath = (Get-Command cmake -ErrorAction Stop).Source
-
-if (-not (Test-Path -LiteralPath $toolchainFile -PathType Leaf)) {
-    throw "vcpkg toolchain file not found: $toolchainFile"
-}
 
 if (-not (Test-Path -LiteralPath $vswherePath -PathType Leaf)) {
     throw "Visual Studio locator not found: $vswherePath"
@@ -81,7 +75,7 @@ function Invoke-VisualStudioCommand {
     }
 }
 
-$configureCommand = "`"$cmakePath`" -S `"$projectRoot`" -B `"$cmakeBuildDirectory`" -G `"Visual Studio 17 2022`" -A x64 -DCMAKE_TOOLCHAIN_FILE=`"$toolchainFile`" -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=`"$editorBuildRoot`" -DBUILD_TESTING=OFF"
+$configureCommand = "`"$cmakePath`" -S `"$projectRoot`" -B `"$cmakeBuildDirectory`" -G `"Visual Studio 17 2022`" -A x64 -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=`"$editorBuildRoot`" -DBUILD_TESTING=OFF"
 $buildCommand = "`"$cmakePath`" --build `"$cmakeBuildDirectory`" --config $Configuration --target InLibertas InLibertasHookRuntime --parallel"
 $nativeBridgeOptimization = if ($Configuration -eq 'Debug') { '/Od /Zi' } else { '/O2' }
 $nativeBridgeCommand = "cl.exe /nologo /std:c++20 /EHsc /LD /MD $nativeBridgeOptimization /Fo`"$nativeBridgeObject`" /Fd`"$nativeBridgePdb`" /Fe`"$nativeBridgeOutput`" `"$nativeBridgeSource`" /link /IMPLIB:`"$nativeBridgeImportLibrary`" /PDB:`"$nativeBridgeLinkPdb`""

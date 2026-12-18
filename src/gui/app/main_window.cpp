@@ -45,10 +45,12 @@
 #include <QtCore/QUrl>
 #include <QtMultimedia/QAudioFormat>
 #include <QtGui/QActionGroup>
+#include <QtGui/QEnterEvent>
 #include <QtGui/QFontMetrics>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QImage>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QWheelEvent>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
@@ -85,10 +87,12 @@
 #include <optional>
 #include <utility>
 
+#ifdef Q_OS_WIN
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#endif
 
 namespace infalsus::gui {
 
@@ -136,7 +140,11 @@ constexpr int kToolButtonTextPadding = 8;
 }
 
 [[nodiscard]] bool nativeAltHeld() {
+#ifdef Q_OS_WIN
     return (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+#else
+    return QApplication::queryKeyboardModifiers().testFlag(Qt::AltModifier);
+#endif
 }
 
 [[nodiscard]] double wheelSteps(const QWheelEvent& event) {
@@ -452,7 +460,29 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             leavePlaytest();
         } else if (watched == this && (event->type() == QEvent::Resize || event->type() == QEvent::Move)) {
             m_viewer->setGeometry(rect());
+#ifdef Q_OS_WIN
             constrainPlaytestCursor();
+#else
+            m_playtestMouseX.reset();
+#endif
+#ifndef Q_OS_WIN
+        } else if (watched == m_viewer && event->type() == QEvent::Enter) {
+            m_playtestMouseX = static_cast<const QEnterEvent*>(event)->globalPosition().x();
+        } else if (watched == m_viewer && event->type() == QEvent::Leave) {
+            m_playtestMouseX.reset();
+        } else if (watched == m_viewer && event->type() == QEvent::MouseMove) {
+            const auto* mouse = static_cast<QMouseEvent*>(event);
+            const qreal x = mouse->globalPosition().x();
+            const qreal delta = x - m_playtestMouseX.value_or(x);
+            m_playtestMouseX = x;
+            if (delta != 0.0 && !m_playtestFinished && !m_playtestSession.autoplay()) {
+                const auto clock = samplePlaytestClock();
+                const double pixels = delta * m_viewer->devicePixelRatioF();
+                m_playtestSession.move(pixels * m_playtestSettings.mouseSensitivity / m_viewer->gameplayMouseWidth(),
+                    clock.chartTime, clock.monotonicTime);
+            }
+            return true;
+#endif
         } else if (event->type() == QEvent::ShortcutOverride) {
             event->accept();
             return true;
@@ -484,8 +514,12 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                     const int lane = static_cast<int>(std::distance(keys.begin(), found));
                     const auto clock = samplePlaytestClock();
                     const double now = clock.monotonicTime;
+#ifdef Q_OS_WIN
                     const double eventTime = now + static_cast<std::int32_t>(static_cast<DWORD>(key->timestamp()) - GetTickCount()) / 1000.0;
                     const double timestamp = key->timestamp() == 0 ? now : std::min(now, eventTime);
+#else
+                    const double timestamp = now;
+#endif
                     if (down) {
                         m_playtestSession.press(lane, clock.chartTime, now, timestamp);
                     } else {
@@ -551,6 +585,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     return QMainWindow::eventFilter(watched, event);
 }
 
+#ifdef Q_OS_WIN
 bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
     if (eventType == "windows_generic_MSG" && message != nullptr) {
         const auto* nativeMessage = static_cast<MSG*>(message);
@@ -592,6 +627,7 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
 
     return QMainWindow::nativeEvent(eventType, message, result);
 }
+#endif
 
 void MainWindow::adjustFlatZoom(const double steps) {
     if (std::abs(steps) < 0.001) {
@@ -1856,7 +1892,9 @@ void MainWindow::enterPlaytest() {
     }
     m_editorPosition = m_playback->position();
     m_editorFocus = QApplication::focusWidget();
+#ifdef Q_OS_WIN
     m_editorCursor = QCursor::pos();
+#endif
     m_editorMenuVisible = menuBar()->isVisible();
     m_editorToolsVisible = !m_visualSettings.autohideToolbar || m_toolsExpanded;
     m_playtestWindowState = saveState(kWindowStateVersion);
@@ -1889,6 +1927,7 @@ void MainWindow::enterPlaytest() {
     m_playback->setChartDuration(static_cast<qint64>(std::ceil(m_playtestSession.endTime())) + 2001);
     m_playback->setPosition(m_editorPosition);
     m_leadInEnd = m_playback->sampleClock().monotonicSeconds + 3.0;
+#ifdef Q_OS_WIN
     RAWINPUTDEVICE mouse{0x01, 0x02, 0, reinterpret_cast<HWND>(winId())};
     if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse))) {
         leavePlaytest();
@@ -1896,6 +1935,9 @@ void MainWindow::enterPlaytest() {
         return;
     }
     constrainPlaytestCursor();
+#else
+    m_viewer->setMouseTracking(true);
+#endif
     if (!m_playtestLeadIn) {
         m_playback->togglePlayback();
     }
@@ -1915,9 +1957,14 @@ void MainWindow::leavePlaytest() {
     }
     m_playback->stopHitsoundPreview();
     m_playback->setManualPlaytest(false);
+#ifdef Q_OS_WIN
     ClipCursor(nullptr);
     RAWINPUTDEVICE mouse{0x01, 0x02, RIDEV_REMOVE, nullptr};
     RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
+#else
+    m_viewer->setMouseTracking(false);
+    m_playtestMouseX.reset();
+#endif
     m_playtest = false;
     m_viewer->endPlaytest();
     m_viewer->hide();
@@ -1952,13 +1999,16 @@ void MainWindow::leavePlaytest() {
     m_state->setPlaybackPosition(m_editorPosition);
     m_viewer->setPlaybackPosition(m_editorPosition);
     if (isActiveWindow()) {
+#ifdef Q_OS_WIN
         QCursor::setPos(m_editorCursor);
+#endif
         if (m_editorFocus) {
             m_editorFocus->setFocus(Qt::OtherFocusReason);
         }
     }
 }
 
+#ifdef Q_OS_WIN
 void MainWindow::constrainPlaytestCursor() {
     const auto window = reinterpret_cast<HWND>(winId());
     RECT bounds{};
@@ -1970,6 +2020,7 @@ void MainWindow::constrainPlaytestCursor() {
     bounds = {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y};
     ClipCursor(&bounds);
 }
+#endif
 
 MainWindow::PlaytestClock MainWindow::samplePlaytestClock() const {
     const auto clock = m_playback->sampleClock();

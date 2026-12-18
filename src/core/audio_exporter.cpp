@@ -179,7 +179,8 @@ public:
     }
 
 private:
-    static int writePacket(void* opaque, const uint8_t* bytes, const int size) {
+    template<typename Byte>
+    static int writePacket(void* opaque, Byte* bytes, const int size) {
         auto* device = static_cast<QIODevice*>(opaque);
         return device->write(reinterpret_cast<const char*>(bytes), size) == size ? size : AVERROR(EIO);
     }

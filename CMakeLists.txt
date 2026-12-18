@@ -1,5 +1,17 @@
 cmake_minimum_required(VERSION 3.24)
 
+if(CMAKE_HOST_WIN32 AND NOT DEFINED CMAKE_TOOLCHAIN_FILE AND "$ENV{CMAKE_TOOLCHAIN_FILE}" STREQUAL "")
+    find_file(INLIBERTAS_VCPKG_TOOLCHAIN NAMES scripts/buildsystems/vcpkg.cmake
+        HINTS "${VCPKG_ROOT}" "$ENV{VCPKG_ROOT}" ENV PATH
+        PATHS "C:/vcpkg/vcpkg"
+        NO_DEFAULT_PATH NO_CACHE
+    )
+    if(NOT INLIBERTAS_VCPKG_TOOLCHAIN)
+        message(FATAL_ERROR "vcpkg toolchain not found. Set VCPKG_ROOT to your vcpkg installation.")
+    endif()
+    set(CMAKE_TOOLCHAIN_FILE "${INLIBERTAS_VCPKG_TOOLCHAIN}")
+endif()
+
 project(InLibertas LANGUAGES CXX)
 
 set(CMAKE_AUTOMOC ON)
@@ -10,22 +22,34 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Multimedia Network OpenGL OpenGLWidgets Widgets)
-find_package(FFmpeg REQUIRED COMPONENTS AVCODEC AVFORMAT AVUTIL)
-find_package(WebP CONFIG REQUIRED)
+if(WIN32)
+    find_package(FFmpeg REQUIRED COMPONENTS AVCODEC AVFORMAT AVUTIL)
+    find_package(WebP CONFIG REQUIRED)
+    set(INLIBERTAS_FFMPEG_LIBRARIES FFmpeg::avcodec FFmpeg::avformat FFmpeg::avutil)
+    set(INLIBERTAS_WEBP_LIBRARY WebP::webp)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil)
+    pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp)
+    set(INLIBERTAS_FFMPEG_LIBRARIES PkgConfig::FFMPEG)
+    set(INLIBERTAS_WEBP_LIBRARY PkgConfig::WEBP)
+endif()
 find_path(SIGNALSMITH_STRETCH_INCLUDE_DIR signalsmith-stretch/signalsmith-stretch.h REQUIRED)
 
 add_library(InLibertasJacketCodec SHARED src/core/jacket_codec.cpp)
 set_target_properties(InLibertasJacketCodec PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 target_compile_definitions(InLibertasJacketCodec PRIVATE INLIBERTAS_JACKET_CODEC_BUILD)
-target_link_libraries(InLibertasJacketCodec PRIVATE WebP::webp)
-add_custom_target(InLibertasHookRuntime
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/hook-runtime/$<CONFIG>"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:InLibertasJacketCodec>" "$<TARGET_FILE:WebP::webp>" "$<TARGET_FILE:WebP::sharpyuv>"
-        "${CMAKE_BINARY_DIR}/hook-runtime/$<CONFIG>"
-    DEPENDS InLibertasJacketCodec
-    VERBATIM
-)
+target_link_libraries(InLibertasJacketCodec PRIVATE ${INLIBERTAS_WEBP_LIBRARY})
+if(WIN32)
+    add_custom_target(InLibertasHookRuntime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/hook-runtime/$<CONFIG>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:InLibertasJacketCodec>" "$<TARGET_FILE:WebP::webp>" "$<TARGET_FILE:WebP::sharpyuv>"
+            "${CMAKE_BINARY_DIR}/hook-runtime/$<CONFIG>"
+        DEPENDS InLibertasJacketCodec
+        VERBATIM
+    )
+endif()
 
 qt_add_executable(InLibertas WIN32
     src/main.cpp
@@ -164,19 +188,19 @@ target_link_libraries(InLibertas PRIVATE
     Qt6::OpenGL
     Qt6::OpenGLWidgets
     Qt6::Widgets
-    FFmpeg::avcodec
-    FFmpeg::avformat
-    FFmpeg::avutil
+    ${INLIBERTAS_FFMPEG_LIBRARIES}
 )
 
-add_custom_command(TARGET InLibertas POST_BUILD
-    COMMAND ${CMAKE_COMMAND}
-        "-Dvcpkg_directory=${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}"
-        "-Doutput_directory=$<TARGET_FILE_DIR:InLibertas>"
-        "-Dconfiguration=$<CONFIG>"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/deploy_editor_runtime.cmake"
-    VERBATIM
-)
+if(WIN32)
+    add_custom_command(TARGET InLibertas POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            "-Dvcpkg_directory=${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}"
+            "-Doutput_directory=$<TARGET_FILE_DIR:InLibertas>"
+            "-Dconfiguration=$<CONFIG>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/deploy_editor_runtime.cmake"
+        VERBATIM
+    )
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
@@ -236,7 +260,7 @@ if(BUILD_TESTING)
         )
         target_include_directories(playtest_settings_test PRIVATE src ${SIGNALSMITH_STRETCH_INCLUDE_DIR} ${FFMPEG_INCLUDE_DIRS})
         target_link_libraries(playtest_settings_test PRIVATE InLibertasJacketCodec Qt6::Core Qt6::Gui Qt6::Widgets
-            Qt6::Multimedia FFmpeg::avcodec FFmpeg::avformat FFmpeg::avutil)
+            Qt6::Multimedia ${INLIBERTAS_FFMPEG_LIBRARIES})
         if(WIN32)
             target_link_libraries(playtest_settings_test PRIVATE shell32 user32)
         endif()
@@ -297,7 +321,7 @@ if(BUILD_TESTING)
     target_link_libraries(media_assets_test PRIVATE
         InLibertasJacketCodec
         Qt6::Core Qt6::Gui Qt6::Multimedia
-        FFmpeg::avcodec FFmpeg::avformat FFmpeg::avutil
+        ${INLIBERTAS_FFMPEG_LIBRARIES}
     )
     add_dependencies(media_assets_test InLibertas)
     add_test(NAME media_assets COMMAND media_assets_test)
@@ -313,7 +337,8 @@ if(BUILD_TESTING)
         src/core/media_assets.cpp
     )
     target_include_directories(project_pipeline_test PRIVATE src ${FFMPEG_INCLUDE_DIRS})
-    target_link_libraries(project_pipeline_test PRIVATE InLibertasJacketCodec Qt6::Core Qt6::Gui Qt6::Multimedia FFmpeg::avcodec FFmpeg::avformat FFmpeg::avutil)
+    target_link_libraries(project_pipeline_test PRIVATE InLibertasJacketCodec Qt6::Core Qt6::Gui Qt6::Multimedia
+        ${INLIBERTAS_FFMPEG_LIBRARIES})
     add_dependencies(project_pipeline_test InLibertas)
     add_test(NAME project_pipeline COMMAND project_pipeline_test "${CMAKE_BINARY_DIR}/pipeline-fixtures")
     set_tests_properties(project_pipeline PROPERTIES FIXTURES_SETUP project_assets)

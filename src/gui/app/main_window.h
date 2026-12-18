@@ -13,6 +13,8 @@
 #include <QtGui/QImage>
 #include <QtWidgets/QMainWindow>
 
+#include <optional>
+
 class ConveyorView;
 class PlaybackController;
 class HitsoundBank;
@@ -56,7 +58,9 @@ public:
 protected:
     void closeEvent(QCloseEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+#ifdef Q_OS_WIN
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
+#endif
     void showEvent(QShowEvent* event) override;
 
 private:
@@ -113,7 +117,9 @@ private:
     void leavePlaytest();
     void updatePlaytest();
     void publishPlaytest();
+#ifdef Q_OS_WIN
     void constrainPlaytestCursor();
+#endif
     struct PlaytestClock { double chartTime; double monotonicTime; };
     [[nodiscard]] PlaytestClock samplePlaytestClock() const;
     void adjustFlatZoom(double steps);
@@ -184,7 +190,11 @@ private:
     QPointer<QWidget> m_editorFocus;
     QByteArray m_playtestWindowState;
     std::array<QByteArray, 5> m_playtestSplitters;
+#ifdef Q_OS_WIN
     QPoint m_editorCursor;
+#else
+    std::optional<qreal> m_playtestMouseX;
+#endif
     qint64 m_editorPosition = 0;
     qint64 m_pendingDuration = 0;
     double m_leadInEnd = 0.0;

@@ -3,10 +3,14 @@
 #include <cstddef>
 #include <cstdint>
 
-#ifdef INLIBERTAS_JACKET_CODEC_BUILD
+#if defined(_WIN32) && defined(INLIBERTAS_JACKET_CODEC_BUILD)
 #define JACKET_CODEC_API __declspec(dllexport)
-#else
+#elif defined(_WIN32)
 #define JACKET_CODEC_API __declspec(dllimport)
+#elif defined(__GNUC__)
+#define JACKET_CODEC_API __attribute__((visibility("default")))
+#else
+#define JACKET_CODEC_API
 #endif
 
 extern "C" {
