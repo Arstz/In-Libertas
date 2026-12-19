@@ -51,6 +51,7 @@ internal static class CustomSongRuntime {
         CustomChartEligibilityOverride.Install();
         CustomSongTitleLocalizationPatch.Install();
         ChartEventBufferPatch.Install();
+        ChartEndClockPatch.Install(m_harmony);
         NativeJacketResolverOverride.Install();
         m_hooksInstalled = true;
     }
@@ -102,6 +103,7 @@ internal static class CustomSongRuntime {
         m_watcher = null;
         m_harmony?.UnpatchSelf();
         m_hooksInstalled = false;
+        ChartEndClockPatch.Reset();
         CustomChartEligibilityOverride.Dispose();
         CustomSongAudioOverride.Dispose();
         CustomSongInstaller.RestoreLibrary();
